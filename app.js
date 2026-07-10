@@ -42,7 +42,14 @@ let walkInCounter = { date: '', count: 0 };
 
 // ── BOOT ──────────────────────────────────────────────────
 
+function initServices() {
+  // Phase 1: ProductService auto-initializes from database.js
+  // InventoryService and PurchaseService are dormant until activated
+  console.log('[RackFinder] Phase 1 services initialized');
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  initServices();
   const saved = storage.loadAll();
   OrderManager.init(saved);
 

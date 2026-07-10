@@ -376,12 +376,40 @@ const OrderManager = (function () {
   // ── SERIALIZATION ─────────────────────────────────────────
 
   function toJSON() {
-    return {
+    const result = {
       orders: orders.map(o => ({ ...o, createdAt: o.createdAt.toISOString(), completedAt: o.completedAt ? o.completedAt.toISOString() : null, deletedAt: o.deletedAt ? o.deletedAt.toISOString() : null })),
       completedOrders: completedOrders.map(o => ({ ...o, createdAt: o.createdAt.toISOString(), completedAt: o.completedAt ? o.completedAt.toISOString() : null, deletedAt: o.deletedAt ? o.deletedAt.toISOString() : null })),
       trashOrders: trashOrders.map(o => ({ ...o, createdAt: o.createdAt.toISOString(), completedAt: o.completedAt ? o.completedAt.toISOString() : null, deletedAt: o.deletedAt ? o.deletedAt.toISOString() : null })),
       nextRefSeq: nextRefSeq
     };
+
+    // Sync to unified storage for future module access
+    try {
+      if (typeof DBAdapter !== 'undefined') {
+        DBAdapter.seed('orders', result.orders);
+        DBAdapter.seed('completedOrders', result.completedOrders);
+        DBAdapter.seed('trashOrders', result.trashOrders);
+      }
+    } catch (e) {
+      // DBAdapter may not be available during tests
+    }
+
+    return result;
+  }
+
+  // ── DBAdapter SYNC ──────────────────────────────────────
+
+  function syncToDBAdapter() {
+    const data = toJSON();
+    try {
+      if (typeof DBAdapter !== 'undefined') {
+        DBAdapter.seed('orders', data.orders);
+        DBAdapter.seed('completedOrders', data.completedOrders);
+        DBAdapter.seed('trashOrders', data.trashOrders);
+      }
+    } catch (e) {
+      // DBAdapter may not be available
+    }
   }
 
   // ── PUBLIC API ────────────────────────────────────────────
@@ -408,6 +436,7 @@ const OrderManager = (function () {
     clearItems,
     generatePickingList,
     toJSON,
+    syncToDBAdapter,
     STATUS,
     getNextRefNumber,
     generateRefNumber

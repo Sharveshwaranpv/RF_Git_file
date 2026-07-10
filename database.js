@@ -151,3 +151,31 @@ function db_getCategories() {
   const cats = [...new Set(PRODUCT_DATABASE.map(p => p.cat))].sort();
   return ["All", ...cats];
 }
+
+// ── SCHEMA-COMPLIANT ACCESSORS (Phase 1) ──────────────────
+// These functions bridge the temporary flat database to the new
+// service layer. When products migrate to Firebase, these will
+// be replaced by ProductService calls.
+//
+// DO NOT USE THESE DIRECTLY IN NEW CODE.
+// Use ProductService instead.
+
+function db_getAllProductsSchema() {
+  return ProductService.getAllProducts();
+}
+
+function db_getProductSchema(id) {
+  return ProductService.getProduct(id);
+}
+
+function db_searchSchema(query, categoryId) {
+  return ProductService.searchProducts(query, categoryId);
+}
+
+function db_getCategoriesSchema() {
+  return ProductService.getCategories();
+}
+
+function db_getBrandsSchema() {
+  return ProductService.getBrands();
+}

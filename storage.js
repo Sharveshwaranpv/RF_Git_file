@@ -1,7 +1,8 @@
 // ============================================================
-//  STORAGE.JS  —  Persistence Layer (Phase 2.0)
-//  Handles all localStorage read/write for orders, history, and trash.
-//  In production: replace with Firebase Firestore API calls.
+//  STORAGE.JS  —  Persistence Layer (Phase 1)
+//  Delegates to DBAdapter for unified storage.
+//  Maintains backward compatibility with OrderManager.
+//  Future: remove this file when all modules use DBAdapter directly.
 // ============================================================
 
 const STORAGE_KEY = 'rackfinder_orders_v2';
@@ -45,12 +46,17 @@ const storage = {
         items: o.items || []
       }));
 
-      return {
+      const result = {
         orders: normalize(parsed.orders),
         completedOrders: normalize(parsed.completedOrders),
         trashOrders: normalize(parsed.trashOrders),
         nextRefSeq: parsed.nextRefSeq || 1
       };
+
+      // Seed DBAdapter with order data for future cross-module queries
+      _seedDBAdapter(result);
+
+      return result;
     } catch (e) {
       console.error('Storage load error:', e);
       return { orders: [], completedOrders: [], trashOrders: [], nextRefSeq: 1 };
@@ -61,7 +67,20 @@ const storage = {
 
   saveAll(data) {
     try {
+      // Save to legacy key for OrderManager compatibility
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+
+      // Also sync to DBAdapter for future unified queries
+      if (data.orders) {
+        DBAdapter.seed('orders', data.orders.map(o => _orderToSchema(o)));
+      }
+      if (data.completedOrders) {
+        DBAdapter.seed('completedOrders', data.completedOrders.map(o => _orderToSchema(o)));
+      }
+      if (data.trashOrders) {
+        DBAdapter.seed('trashOrders', data.trashOrders.map(o => _orderToSchema(o)));
+      }
+
       return true;
     } catch (e) {
       console.error('Storage save error:', e);
@@ -85,6 +104,7 @@ const storage = {
 
   clearAll() {
     localStorage.removeItem(STORAGE_KEY);
+    DBAdapter.clearAll();
   },
 
   exportAll() {
@@ -93,8 +113,53 @@ const storage = {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `rackfinder-backup-${new Date().toISOString().slice(0,10)}.json`;
+    a.download = 'rackfinder-backup-' + new Date().toISOString().slice(0, 10) + '.json';
     a.click();
     URL.revokeObjectURL(url);
   }
 };
+
+// ── INTERNAL: Seed DBAdapter with normalized data ───────────
+
+function _seedDBAdapter(data) {
+  if (data.orders) {
+    DBAdapter.seed('orders', data.orders.map(o => _orderToSchema(o)));
+  }
+  if (data.completedOrders) {
+    DBAdapter.seed('completedOrders', data.completedOrders.map(o => _orderToSchema(o)));
+  }
+  if (data.trashOrders) {
+    DBAdapter.seed('trashOrders', data.trashOrders.map(o => _orderToSchema(o)));
+  }
+}
+
+function _orderToSchema(order) {
+  return {
+    id: String(order.id),
+    storeId: 'store_001',
+    customerId: null,
+    ref: order.ref,
+    refSeq: order.refSeq,
+    status: order.status,
+    customerName: order.customerName || '',
+    phone: order.phone || '',
+    notes: order.notes || '',
+    items: (order.items || []).map(item => ({
+      productId: item.productId ? 'prod_' + item.productId : null,
+      variantId: null,
+      name: item.name,
+      sku: null,
+      locationId: item.rack ? 'loc_' + item.rack.toLowerCase().replace(/[^a-z0-9]+/g, '_') : null,
+      rack: item.rack,
+      row: item.row,
+      col: item.col,
+      qty: item.qty,
+      unit: 'piece',
+      unitPrice: null,
+      totalPrice: null
+    })),
+    createdAt: order.createdAt instanceof Date ? order.createdAt.toISOString() : order.createdAt,
+    completedAt: order.completedAt instanceof Date ? order.completedAt.toISOString() : order.completedAt,
+    deletedAt: order.deletedAt instanceof Date ? order.deletedAt.toISOString() : order.deletedAt
+  };
+}

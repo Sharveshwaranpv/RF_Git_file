@@ -1,6 +1,9 @@
 // ============================================================
-//  SEARCHMANAGER.JS  —  Product Search & Discovery
-//  Wraps database.js search functions with UI helpers.
+//  SEARCHMANAGER.JS  —  Product Search & Discovery (Phase 1)
+//  Wraps ProductService for all search operations.
+//  UI never knows whether data comes from database.js or Firebase.
+//  Stage 2: UI -> Search -> ProductService -> database.js
+//  Stage 3: UI -> Search -> ProductService -> Firebase
 // ============================================================
 
 const SearchManager = (function () {
@@ -12,14 +15,9 @@ const SearchManager = (function () {
   // ── CATEGORY FILTERS ──────────────────────────────────────
 
   function getCategories() {
-    return db_getCategories();
+    return ProductService.getCategoryNames();
   }
 
-  /**
-   * Full pill list for the search/category bar.
-   * "Customer Orders" is pinned as the first pill, then normal
-   * product categories (All, Electrical, Fittings, ...).
-   */
   function getDisplayCategories() {
     return [CUSTOMER_ORDERS, ...getCategories()];
   }
@@ -40,7 +38,12 @@ const SearchManager = (function () {
 
   function search(query) {
     lastQuery = query;
-    return db_search(query, activeCategory);
+
+    // Use ProductService for all product searches
+    const schemaResults = ProductService.searchProducts(query, activeCategory);
+
+    // Convert to legacy format for current UI compatibility
+    return ProductService.toLegacyProducts(schemaResults);
   }
 
   function getLastQuery() {
@@ -50,23 +53,24 @@ const SearchManager = (function () {
   // ── PRODUCT ACCESS ────────────────────────────────────────
 
   function getProduct(id) {
+    // Try schema-first, fallback to legacy
+    const schemaProduct = ProductService.getProduct(id);
+    if (schemaProduct) {
+      return ProductService.toLegacyProduct(schemaProduct);
+    }
+    // Fallback to raw database.js for edge cases
     return db_getProduct(id);
   }
 
   // ── LOCATION FORMATTERS ───────────────────────────────────
+  // Delegated to ProductService for future flexibility
 
   function formatShort(productOrItem) {
-    const p = productOrItem;
-    if (!p.row) return p.rack;
-    return `${p.rack}[${p.row},${p.col}]`;
+    return ProductService.formatLocationShort(productOrItem);
   }
 
   function formatFull(productOrItem) {
-    const p = productOrItem;
-    if (!p.row) {
-      return { rack: p.rack, detail: 'Special zone — check floor area' };
-    }
-    return { rack: `Rack — ${p.rack}`, detail: `Row ${p.row}, Column ${p.col}` };
+    return ProductService.formatLocationFull(productOrItem);
   }
 
   // ── PUBLIC API ────────────────────────────────────────────
