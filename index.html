@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RackFinder — Hardware Store Operations</title>
+
+  <!-- Icons -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css" />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ═══════════════════════════════════════════════════════
+       BASE STYLES — Preserved from original
+       ═══════════════════════════════════════════════════════ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #F5F4F1;
+      --surface:   #FFFFFF;
+      --border:    #E2E1DC;
+      --border-md: #C8C7C0;
+      --text:      #1A1A18;
+      --text-2:    #5E5E58;
+      --text-3:    #9B9A94;
+      --blue:      #2563EB;
+      --blue-lt:   #EFF4FF;
+      --blue-dk:   #1D4ED8;
+      --amber:     #D97706;
+      --amber-bg:  #FFFBEB;
+      --amber-bd:  #FDE68A;
+      --danger:    #DC2626;
+      --success:   #16A34A;
+      --radius:    10px;
+      --radius-sm: 6px;
+      --mono:      'JetBrains Mono', monospace;
+      --sans:      'Inter', system-ui, sans-serif;
+      --shadow:    0 1px 3px rgba(0,0,0,.07), 0 1px 2px rgba(0,0,0,.05);
+    }
+
+    body {
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      font-size: 15px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app { max-width: 860px; margin: 0 auto; padding: 1rem 1rem 4rem; }
+
+    /* ── HEADER ───────────────────────────────────────── */
+    .header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: .875rem 1.25rem;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: var(--shadow);
+    }
+    .logo { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+    .logo-icon {
+      width: 40px; height: 40px; border-radius: 9px;
+      background: #1c2b3a;
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; font-size: 20px; flex-shrink: 0;
+    }
+    .logo-name { font-size: 15px; font-weight: 600; }
+    .logo-sub  { font-size: 11px; color: var(--text-3); margin-top: 1px; }
+
+    .header-actions { display: flex; gap: 8px; align-items: center; }
+    .btn-header {
+      display: flex; align-items: center; gap: 6px;
+      padding: 7px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px; font-weight: 500;
+      cursor: pointer; white-space: nowrap;
+      font-family: var(--sans);
+      border: none;
+    }
+    .btn-header.primary {
+      background: var(--blue); color: #fff;
+    }
+    .btn-header.primary:hover { background: var(--blue-dk); }
+    .btn-header.secondary {
+      background: var(--surface); color: var(--text);
+      border: 1px solid var(--border-md);
+    }
+    .btn-header.secondary:hover { background: var(--bg); }
+    .btn-header.ghost {
+      background: transparent; color: var(--text-3);
+      border: 1px solid transparent;
+    }
+    .btn-header.ghost:hover { color: var(--text); background: var(--bg); }
+
+    /* ── SEARCH ───────────────────────────────────────── */
+    .search-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem 1.25rem;
+      margin-bottom: 1rem;
+      box-shadow: var(--shadow);
+    }
+    .search-wrap { position: relative; }
+    .search-icon {
+      position: absolute; left: 13px; top: 50%;
+      transform: translateY(-50%);
+      font-size: 18px; color: var(--text-3); pointer-events: none;
+    }
+    .search-input {
+      width: 100%;
+      padding: 11px 14px 11px 42px;
+      border: 1px solid var(--border-md);
+      border-radius: var(--radius-sm);
+      font-size: 15px; font-family: var(--sans);
+      background: var(--bg); color: var(--text);
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .search-input:focus {
+      outline: none;
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(37,99,235,.12);
+    }
+    .search-input::placeholder { color: var(--text-3); }
+
+    /* ── CATEGORIES ───────────────────────────────────── */
+    .cats { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+    .cat-pill {
+      padding: 5px 13px;
+      border-radius: 20px;
+      font-size: 12px; font-weight: 500;
+      cursor: pointer;
+      border: 1px solid var(--border-md);
+      background: transparent; color: var(--text-2);
+      transition: all .15s; font-family: var(--sans);
+    }
+    .cat-pill:hover { border-color: var(--blue); color: var(--blue); background: var(--blue-lt); }
+    .cat-pill.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+
+    .cat-pill-orders {
+      background: #1c2b3a;
+      color: #fff;
+      border-color: #1c2b3a;
+    }
+    .cat-pill-orders:hover {
+      background: #2d3f52;
+      border-color: #2d3f52;
+      color: #fff;
+    }
+    .cat-pill-orders.active {
+      background: #0f172a;
+      color: #fff;
+      border-color: #0f172a;
+      box-shadow: 0 0 0 3px rgba(28,43,58,0.25);
+    }
+
+    /* ── PICKING LIST PANEL ───────────────────────────── */
+    .pick-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem 1.25rem;
+      margin-bottom: 1rem;
+      box-shadow: var(--shadow);
+    }
+    .pick-panel-header {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 14px; font-weight: 600;
+      margin-bottom: 12px; color: var(--text);
+    }
+    .pick-panel-header i { font-size: 18px; color: var(--amber); }
+
+    .pick-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: auto; }
+    .pick-table th {
+      text-align: left; font-size: 10px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: .07em;
+      color: var(--text-3); padding: 0 8px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .pick-table th:nth-child(1), .pick-table td:nth-child(1) { width: auto; }
+    .pick-table th:nth-child(2), .pick-table td:nth-child(2) { width: 1%; white-space: nowrap; }
+    .pick-table th:nth-child(3), .pick-table td:nth-child(3) { width: 1%; white-space: nowrap; text-align: center; }
+    .pick-table th:nth-child(4), .pick-table td:nth-child(4) { width: 1%; white-space: nowrap; text-align: right; }
+    .pick-table td { padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    .pick-table tbody tr:nth-child(even) { background: #F8F8F6; }
+    .pick-table tbody tr:nth-child(odd)  { background: var(--surface); }
+    .pick-table tbody tr:hover { background: #F0F0EC; }
+    .pick-compact .order-info-block { margin-bottom: 8px; }
+    .pick-compact .pick-panel-header { margin-bottom: 8px; }
+    .pick-compact .pick-table { margin-top: 4px; }
+    .pick-compact .pick-table td { padding: 6px 8px; }
+    .pick-compact .pick-table th { padding: 0 8px 6px; }
+    .pick-pname { font-weight: 500; font-size: 13px; word-break: break-word; }
+    .pick-qty-cell { text-align: center; }
+    .pick-action-cell { text-align: right; }
+    .pick-empty { text-align: center; color: var(--text-3); padding: 20px 0 !important; font-size: 13px; }
+
+    .del-btn {
+      background: none; border: none; cursor: pointer;
+      color: var(--text-3); font-size: 17px; padding: 3px 5px;
+      border-radius: 4px; transition: color .15s, background .15s;
+    }
+    .del-btn:hover { color: var(--danger); background: #FEF2F2; }
+
+    .pick-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+    .btn-primary {
+      padding: 8px 16px; background: var(--blue); color: #fff;
+      border: none; border-radius: var(--radius-sm);
+      font-size: 13px; font-weight: 500; cursor: pointer;
+      display: flex; align-items: center; gap: 6px; font-family: var(--sans);
+    }
+    .btn-primary:hover { background: var(--blue-dk); }
+    .btn-secondary {
+      padding: 8px 16px; background: var(--surface); color: var(--text);
+      border: 1px solid var(--border-md); border-radius: var(--radius-sm);
+      font-size: 13px; cursor: pointer; font-family: var(--sans);
+      display: flex; align-items: center; gap: 6px;
+    }
+    .btn-secondary:hover { background: var(--bg); }
+    .btn-ghost {
+      padding: 8px 14px; background: none; color: var(--text-3);
+      border: 1px solid var(--border); border-radius: var(--radius-sm);
+      font-size: 13px; cursor: pointer; font-family: var(--sans);
+      margin-left: auto;
+    }
+    .btn-ghost:hover { color: var(--danger); border-color: #FCA5A5; background: #FEF2F2; }
+
+    /* ── RESULTS ──────────────────────────────────────── */
+    .results { display: flex; flex-direction: column; gap: 7px; }
+    .group-label {
+      font-size: 10px; font-weight: 600; text-transform: uppercase;
+      letter-spacing: .08em; color: var(--text-3);
+      padding: 8px 4px 2px;
+    }
+    .prod-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: .875rem 1.25rem;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      transition: border-color .15s, box-shadow .15s;
+      box-shadow: var(--shadow);
+    }
+    .prod-card:hover { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(37,99,235,.08); }
+    .prod-name { font-size: 14px; font-weight: 500; }
+    .prod-cat { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+
+    /* ── LOCATION BADGE ───────────────────────────────── */
+    .loc-badge {
+      font-family: var(--mono);
+      font-size: 12px; font-weight: 500;
+      background: #1c2b3a; color: #7dd3fc;
+      border-radius: 5px;
+      padding: 5px 11px;
+      white-space: nowrap; letter-spacing: .08em;
+      flex-shrink: 0;
+    }
+    .loc-badge.sm { font-size: 11px; padding: 3px 8px; }
+
+    /* ── EMPTY STATE ──────────────────────────────────── */
+    .empty {
+      text-align: center; padding: 3.5rem 1rem;
+      color: var(--text-3);
+    }
+    .empty i { font-size: 36px; display: block; margin-bottom: 10px; }
+    .empty p { font-size: 14px; margin-bottom: 5px; color: var(--text-2); }
+    .empty small { font-size: 12px; }
+
+    /* ── MODAL ────────────────────────────────────────── */
+    .modal-overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.45);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 100; padding: 1rem;
+      opacity: 0; transition: opacity .2s;
+    }
+    .modal-overlay.open { opacity: 1; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+      max-width: 400px; width: 100%;
+      box-shadow: 0 20px 60px rgba(0,0,0,.25);
+      transform: translateY(10px); transition: transform .2s;
+    }
+    .modal-overlay.open .modal { transform: translateY(0); }
+
+    .modal-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 16px; }
+    .modal-title { font-size: 16px; font-weight: 600; }
+    .modal-sub { font-size: 12px; color: var(--text-3); margin-top: 3px; }
+    .close-btn {
+      background: none; border: none; cursor: pointer;
+      font-size: 20px; color: var(--text-3); padding: 2px; border-radius: 4px;
+    }
+    .close-btn:hover { color: var(--text); background: var(--bg); }
+
+    .loc-card {
+      background: #0f172a; border-radius: var(--radius-sm);
+      padding: 14px 18px; margin-bottom: 16px;
+    }
+    .loc-card-label { font-size: 10px; font-weight: 600; text-transform: uppercase;
+      letter-spacing: .09em; color: #64748b; margin-bottom: 6px; }
+    .loc-card-rack { font-family: var(--mono); font-size: 24px; font-weight: 500; color: #7dd3fc; }
+    .loc-card-detail { font-family: var(--mono); font-size: 13px; color: #475569; margin-top: 3px; }
+
+    .qty-row { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+    .qty-label { font-size: 13px; color: var(--text-2); }
+
+    .btn-add-full {
+      width: 100%; padding: 11px;
+      background: var(--blue); color: #fff; border: none;
+      border-radius: var(--radius-sm); font-size: 14px; font-weight: 500;
+      cursor: pointer; font-family: var(--sans);
+      display: flex; align-items: center; justify-content: center; gap: 7px;
+    }
+    .btn-add-full:hover { background: var(--blue-dk); }
+
+    /* ── TOAST ────────────────────────────────────────── */
+    .toast {
+      position: fixed; bottom: 24px; left: 50%;
+      transform: translateX(-50%);
+      background: #1c2b3a; color: #fff;
+      padding: 10px 20px; border-radius: var(--radius-sm);
+      font-size: 13px; z-index: 300;
+      opacity: 0; pointer-events: none;
+      transition: opacity .25s; white-space: nowrap;
+    }
+    .toast.show { opacity: 1; }
+    .toast.success { background: #14532d; }
+    .toast.warn    { background: #78350f; }
+
+    /* ═══════════════════════════════════════════════════════
+       ORDER MANAGEMENT STYLES
+       ═══════════════════════════════════════════════════════ */
+
+    .dashboard-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 1rem;
+    }
+    .dashboard-title {
+      font-size: 18px;
+      font-weight: 600;
+    }
+    .dashboard-count {
+      font-size: 12px;
+      color: var(--text-3);
+      margin-top: 2px;
+    }
+
+    .order-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem 1.25rem;
+      cursor: pointer;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      transition: border-color .15s, box-shadow .15s;
+      box-shadow: var(--shadow);
+      margin-bottom: 10px;
+    }
+    .order-card:hover {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(37,99,235,.08);
+    }
+    .order-card-main { flex: 1; min-width: 0; }
+    .order-card-name {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .order-card-sub {
+      font-size: 11px;
+      color: var(--text-3);
+      margin-top: 4px;
+    }
+
+    .status-badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 4px 12px; border-radius: 20px;
+      font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: .04em;
+      cursor: pointer; user-select: none;
+      transition: transform .1s; white-space: nowrap; flex-shrink: 0;
+    }
+    .status-badge:hover { transform: scale(1.05); }
+
+    .order-info-block {
+      background: var(--bg);
+      border-radius: var(--radius-sm);
+      padding: 10px 16px;
+    }
+    .order-info-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 6px 0; border-bottom: 1px solid var(--border);
+    }
+    .order-info-row:last-child { border-bottom: none; }
+    .order-info-label { font-size: 12px; color: var(--text-3); font-weight: 500; }
+    .order-info-value { font-size: 13px; color: var(--text); font-weight: 500; text-align: right; }
+
+    .qty-stepper {
+      display: inline-flex; align-items: center;
+      border: 1px solid var(--border-md); border-radius: var(--radius-sm);
+      overflow: hidden; background: var(--bg);
+    }
+    .qty-btn {
+      width: 34px; height: 34px;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--surface); border: none; cursor: pointer;
+      font-size: 17px; font-weight: 600; color: var(--text-2);
+      font-family: var(--sans); line-height: 1;
+      transition: background .15s, color .15s;
+      touch-action: manipulation;
+    }
+    .qty-btn:hover { background: var(--blue-lt); color: var(--blue); }
+    .qty-btn:active { background: var(--blue); color: #fff; }
+    .qty-value {
+      min-width: 34px; text-align: center;
+      font-size: 14px; font-weight: 600; color: var(--text);
+      padding: 0 4px; user-select: none;
+    }
+    .qty-stepper.sm .qty-btn { width: 26px; height: 26px; font-size: 14px; }
+    .qty-stepper.sm .qty-value { min-width: 22px; font-size: 13px; }
+    .qty-stepper.lg .qty-btn { width: 40px; height: 40px; font-size: 19px; }
+    .qty-stepper.lg .qty-value { min-width: 44px; font-size: 16px; }
+
+    .form-group { margin-bottom: 14px; }
+    .form-label {
+      display: block;
+      font-size: 12px; font-weight: 600;
+      color: var(--text-2);
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      margin-bottom: 6px;
+    }
+    .form-input {
+      width: 100%;
+      padding: 10px 14px;
+      border: 1px solid var(--border-md);
+      border-radius: var(--radius-sm);
+      font-size: 14px;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .form-input:focus {
+      outline: none;
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(37,99,235,.12);
+    }
+    .form-input::placeholder { color: var(--text-3); }
+    .form-hint {
+      font-size: 11px;
+      color: var(--text-3);
+      margin-top: 4px;
+    }
+
+    .order-actions-right { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+
+    /* ── HISTORY & TRASH NAV LINKS ────────────────────── */
+    .nav-links {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+    }
+    .nav-link {
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-3);
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      font-family: var(--sans);
+      transition: all .15s;
+    }
+    .nav-link:hover { color: var(--text); background: var(--bg); }
+    .nav-link.active { color: var(--blue); background: var(--blue-lt); }
+
+    @media (max-width: 560px) {
+      .logo-name { font-size: 13px; }
+      .btn-header span { display: none; }
+      .pick-table th:nth-child(2), .pick-table td:nth-child(2) { display: none; }
+      .order-card { padding: .875rem 1rem; }
+      .order-actions-right { margin-left: 0; }
+      .qty-stepper .qty-btn { min-width: 36px; min-height: 36px; }
+      .qty-stepper.sm .qty-btn { min-width: 30px; min-height: 30px; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ═══════════════════════════════════════════════════
+       HEADER
+       ═══════════════════════════════════════════════════ -->
+  <header class="header">
+    <div class="logo" onclick="goHome()" title="Go to Home Page">
+      <div class="logo-icon"><i class="ti ti-building-store" aria-hidden="true"></i></div>
+      <div>
+        <div class="logo-name">RackFinder</div>
+        <div class="logo-sub">Hardware Store Operations</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <nav class="nav-links" id="navLinks">
+        <button class="nav-link" id="navOrders" onclick="showOrdersList()">Orders</button>
+        <button class="nav-link" id="navHistory" onclick="showHistoryView()">History</button>
+        <button class="nav-link" id="navTrash" onclick="showTrashView()">Trash</button>
+      </nav>
+      <button class="btn-header secondary" id="backBtn" onclick="goBack()" style="display:none">
+        <i class="ti ti-arrow-left" aria-hidden="true"></i>
+        <span>Back</span>
+      </button>
+      <button class="btn-header secondary" id="backToHomeBtn" onclick="goHome()" style="display:none">
+        <i class="ti ti-home" aria-hidden="true"></i>
+        <span>Back to Home</span>
+      </button>
+      <button class="btn-header primary" id="newOrderBtn" onclick="openNewOrder()">
+        <i class="ti ti-plus" aria-hidden="true"></i>
+        <span>New Order</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ═══════════════════════════════════════════════════
+       VIEW 1: PRODUCT SEARCH (DEFAULT LANDING PAGE)
+       ═══════════════════════════════════════════════════ -->
+  <div id="productSearchView">
+    <div class="search-box">
+      <div class="search-wrap">
+        <i class="ti ti-search search-icon" aria-hidden="true"></i>
+        <input
+          class="search-input"
+          id="productSearchInput"
+          type="text"
+          placeholder="Search products, brands, or local names…"
+          autocomplete="off"
+          spellcheck="false"
+        />
+      </div>
+      <div class="cats" id="productCatPills"></div>
+    </div>
+    <main class="results" id="productSearchResults" aria-label="Product search results"></main>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════
+       VIEW 2: ORDERS LIST
+       ═══════════════════════════════════════════════════ -->
+  <div id="ordersListView" style="display:none">
+    <div class="dashboard-header">
+      <div>
+        <div class="dashboard-title">Customer Orders</div>
+        <div class="dashboard-count" id="ordersCount">Loading...</div>
+      </div>
+      <button class="btn-header primary" onclick="openNewOrder()">
+        <i class="ti ti-plus" aria-hidden="true"></i>
+        <span>New Order</span>
+      </button>
+    </div>
+    <div id="ordersList"></div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════
+       VIEW 3: ORDER DETAIL
+       ═══════════════════════════════════════════════════ -->
+  <div id="orderDetailView" style="display:none"></div>
+
+  <!-- ═══════════════════════════════════════════════════
+       VIEW 4: SEARCH (Add Products within an order)
+       ═══════════════════════════════════════════════════ -->
+  <div id="searchView" style="display:none"></div>
+
+  <!-- ═══════════════════════════════════════════════════
+       VIEW 5: COMPLETED HISTORY
+       ═══════════════════════════════════════════════════ -->
+  <div id="historyView" style="display:none"></div>
+
+  <!-- ═══════════════════════════════════════════════════
+       VIEW 6: TRASH BIN
+       ═══════════════════════════════════════════════════ -->
+  <div id="trashView" style="display:none"></div>
+
+  <!-- ═══════════════════════════════════════════════════
+       PICKING LIST PANEL
+       ═══════════════════════════════════════════════════ -->
+  <div id="pickSection" style="display:none">
+    <div class="pick-panel">
+      <div class="pick-panel-header" id="pickPanelHeader">
+        <i class="ti ti-clipboard-list" aria-hidden="true"></i>
+        Picking List
+      </div>
+      <table class="pick-table" aria-label="Picking list" style="table-layout:auto">
+        <thead>
+          <tr>
+            <th>Product</th>
+            <th>Location</th>
+            <th>Req Qty</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="pickBody">
+          <tr><td colspan="4" class="pick-empty">No items added yet.</td></tr>
+        </tbody>
+      </table>
+      <div class="pick-actions" id="pickPanelActions">
+        <button class="btn-secondary" onclick="window._exportPickingListPDF()">
+          <i class="ti ti-printer" aria-hidden="true"></i> Print / PDF
+        </button>
+        <button class="btn-ghost" onclick="window._closePickingList()">Close</button>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /.app -->
+
+<!-- ═══════════════════════════════════════════════════
+     PRODUCT MODAL (Add to Order / Quick View)
+     ═══════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="modalWrap" style="display:none" onclick="closeModal(event)" role="dialog" aria-modal="true" aria-labelledby="mName">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="mName"></div>
+        <div class="modal-sub" id="mCat"></div>
+      </div>
+      <button class="close-btn" onclick="closeModalBtn()" aria-label="Close">
+        <i class="ti ti-x" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <div class="loc-card">
+      <div class="loc-card-label">Location</div>
+      <div class="loc-card-rack" id="mRack"></div>
+      <div class="loc-card-detail" id="mDetail"></div>
+    </div>
+
+    <div class="qty-row">
+      <span class="qty-label">Req Qty:</span>
+      <div class="qty-stepper lg">
+        <button type="button" class="qty-btn" onclick="window._stepModalQty(-1)" aria-label="Decrease quantity">−</button>
+        <span class="qty-value" id="mQtyValue">1</span>
+        <button type="button" class="qty-btn" onclick="window._stepModalQty(1)" aria-label="Increase quantity">+</button>
+      </div>
+    </div>
+
+    <button class="btn-add-full" onclick="addToList()">
+      <i class="ti ti-plus" aria-hidden="true"></i>
+      Add to Order
+    </button>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     CUSTOMER DETAILS MODAL
+     ═══════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="newOrderModal" style="display:none" onclick="if(event.target===this)closeNewOrderModalBtn()" role="dialog" aria-modal="true" aria-labelledby="newOrderTitle">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="newOrderTitle">Customer Details</div>
+        <div class="modal-sub" id="newOrderSub">Add customer information</div>
+      </div>
+      <button class="close-btn" onclick="closeNewOrderModalBtn()" aria-label="Close">
+        <i class="ti ti-x" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <form id="newOrderForm">
+      <div class="form-group">
+        <label class="form-label" for="newOrderName">Customer Name</label>
+        <input class="form-input" type="text" id="newOrderName" placeholder="e.g. Rajesh Kumar" autocomplete="off" />
+        <div class="form-hint">Optional</div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="newOrderPhone">Phone Number</label>
+        <input class="form-input" type="tel" id="newOrderPhone" placeholder="e.g. 98765 43210" autocomplete="off" />
+        <div class="form-hint">Optional</div>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="newOrderNotes">Notes</label>
+        <input class="form-input" type="text" id="newOrderNotes" placeholder="e.g. Builder Site A, urgent delivery" autocomplete="off" />
+        <div class="form-hint">Optional — delivery instructions, site address, etc.</div>
+      </div>
+
+      <div style="display:flex;gap:10px;margin-top:4px">
+        <button type="button" class="btn-add-full" id="customerDetailsSkipBtn" style="background:var(--surface);color:var(--text);border:1px solid var(--border-md);flex:1" onclick="handleSkipCustomerDetails()">
+          <i class="ti ti-arrow-right" aria-hidden="true"></i>
+          Skip
+        </button>
+        <button type="submit" class="btn-add-full" style="flex:1">
+          <i class="ti ti-check" aria-hidden="true"></i>
+          Continue
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     TOAST
+     ═══════════════════════════════════════════════════ -->
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- ═══════════════════════════════════════════════════
+     SCRIPTS
+     ═══════════════════════════════════════════════════ -->
+<script src="database.js"></script>
+<script src="storage.js"></script>
+<script src="orderManager.js"></script>
+<script src="searchManager.js"></script>
+<script src="uiRenderer.js"></script>
+<script src="app.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,829 @@
+// ============================================================
+//  APP.JS  —  Application Orchestrator (Phase 2.0)
+//  Added: Reference Numbers, Completed History, Trash Bin,
+//         Order Lifecycle, History Filters, Navigation
+// ============================================================
+
+// ── STATE ─────────────────────────────────────────────────
+let selectedProduct = null;
+let currentView = 'productSearchView';
+let productSearchQuery = '';
+let productSearchCategory = 'All';
+let orderSearchQuery = '';
+let orderSearchCategory = 'All';
+let historyFilters = { query: '', dateRange: 'all', sort: 'newest', dateFrom: '', dateTo: '' };
+
+// Scroll memory per view
+const scrollMemory = {
+  productSearchView: 0,
+  ordersListView: 0,
+  orderDetailView: 0,
+  searchView: 0,
+  historyView: 0,
+  trashView: 0,
+};
+
+// State preservation for Home Page
+const HomeState = {
+  searchText: '',
+  activeCategory: 'All',
+  scrollY: 0
+};
+
+// State preservation for Customer Orders
+const OrdersState = {
+  scrollY: 0
+};
+
+// Tracks what action triggered the customer details modal
+let pendingCustomerDetailsAction = null; // 'pickingList' | 'pdf' | null
+
+// Walk-in anonymous customer counter (roman numerals, resets daily)
+let walkInCounter = { date: '', count: 0 };
+
+// ── BOOT ──────────────────────────────────────────────────
+
+document.addEventListener('DOMContentLoaded', () => {
+  const saved = storage.loadAll();
+  OrderManager.init(saved);
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      UIRenderer.closeModal();
+      UIRenderer.closeNewOrderModal();
+    }
+  });
+
+  const newOrderForm = document.getElementById('newOrderForm');
+  if (newOrderForm) {
+    newOrderForm.addEventListener('submit', e => {
+      e.preventDefault();
+      handleCreateOrder();
+    });
+  }
+
+  showProductSearch();
+  console.log('[RackFinder] Phase 2.0 initialized. Active orders:', OrderManager.getAllOrders().length,
+    'History:', OrderManager.getCompletedOrders().length,
+    'Trash:', OrderManager.getTrashOrders().length);
+});
+
+// ── VIEW NAVIGATION WITH SCROLL MEMORY ────────────────────
+
+function saveScroll() {
+  scrollMemory[currentView] = window.scrollY;
+}
+
+function switchTo(viewName) {
+  saveScroll();
+  currentView = viewName;
+  UIRenderer.showView(viewName);
+  window.scrollTo({ top: scrollMemory[viewName], behavior: 'instant' });
+}
+
+// Track scroll position for Home Page and Customer Orders
+window.addEventListener('scroll', () => {
+  if (currentView === 'productSearchView') {
+    HomeState.scrollY = window.scrollY;
+  } else if (currentView === 'ordersListView') {
+    OrdersState.scrollY = window.scrollY;
+  }
+});
+
+// ── PRODUCT SEARCH (DEFAULT LANDING PAGE) ───────────────
+
+function showProductSearch() {
+  switchTo('productSearchView');
+  UIRenderer.hidePickingList();
+
+  const cats = SearchManager.getDisplayCategories();
+  UIRenderer.renderCategoryPills('productCatPills', cats, productSearchCategory, 'window._setProductCategory');
+
+  const input = document.getElementById('productSearchInput');
+  if (input) {
+    input.value = productSearchQuery;
+    const newInput = input.cloneNode(true);
+    input.parentNode.replaceChild(newInput, input);
+    newInput.addEventListener('input', onProductSearchInput);
+    newInput.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.target.value = ''; onProductSearchInput(); }
+    });
+  }
+
+  renderProductSearchResults();
+
+  requestAnimationFrame(() => {
+    window.scrollTo(0, HomeState.scrollY);
+  });
+}
+
+function onProductSearchInput() {
+  const input = document.getElementById('productSearchInput');
+  productSearchQuery = input ? input.value : '';
+  renderProductSearchResults();
+}
+
+window._setProductCategory = function (cat) {
+  if (SearchManager.isCustomerOrders(cat)) {
+    productSearchCategory = cat;
+    showOrdersList();
+    return;
+  }
+
+  productSearchCategory = cat;
+  SearchManager.setCategory(cat);
+  showProductSearch();
+};
+
+function renderProductSearchResults() {
+  const shouldShow = productSearchQuery.trim().length > 0 || productSearchCategory !== 'All';
+  const resultsEl = document.getElementById('productSearchResults');
+
+  if (!shouldShow) {
+    if (resultsEl) resultsEl.innerHTML = '';
+    return;
+  }
+
+  SearchManager.setCategory(productSearchCategory);
+  const results = SearchManager.search(productSearchQuery);
+  UIRenderer.renderSearchResults('productSearchResults', results, SearchManager.formatShort, 'window._selectProductForQuickView');
+}
+
+function selectProductForQuickView(productId) {
+  selectedProduct = SearchManager.getProduct(productId);
+  if (!selectedProduct) return;
+  UIRenderer.openProductModal(selectedProduct, SearchManager.formatFull);
+}
+
+window._selectProductForQuickView = selectProductForQuickView;
+
+// ── ORDERS LIST VIEW ──────────────────────────────────────
+
+function showOrdersList() {
+  const input = document.getElementById('productSearchInput');
+  if (input) {
+    HomeState.searchText = input.value;
+  }
+  HomeState.activeCategory = productSearchCategory;
+  HomeState.scrollY = window.scrollY;
+
+  switchTo('ordersListView');
+  UIRenderer.hidePickingList();
+
+  const orders = OrderManager.getAllOrders();
+  UIRenderer.renderOrdersList(orders, OrderManager.getStatusConfig);
+
+  requestAnimationFrame(() => {
+    window.scrollTo(0, OrdersState.scrollY);
+  });
+}
+
+window._showOrdersList = showOrdersList;
+
+// ── NEW ORDER ─────────────────────────────────────────────
+
+function openNewOrder() {
+  const order = OrderManager.createOrder({ customerName: '', phone: '', notes: '' });
+  storage.saveAll(OrderManager.toJSON());
+  UIRenderer.showToast(`Order ${order.ref} created`, 'success');
+  openOrderDetail(order.id);
+}
+
+function getWalkInName() {
+  const today = new Date().toDateString();
+  if (walkInCounter.date !== today) {
+    walkInCounter = { date: today, count: 0 };
+  }
+  walkInCounter.count += 1;
+  const numerals = ['I','II','III','IV','V','VI','VII','VIII','IX','X',
+    'XI','XII','XIII','XIV','XV','XVI','XVII','XVIII','XIX','XX'];
+  const num = numerals[walkInCounter.count - 1] || walkInCounter.count;
+  return `Walk-in ${num}`;
+}
+
+function handleCreateOrder() {
+  const name = document.getElementById('newOrderName').value.trim();
+  const phone = document.getElementById('newOrderPhone').value.trim();
+  const notes = document.getElementById('newOrderNotes').value.trim();
+
+  const order = OrderManager.getCurrentOrder();
+  if (!order) return;
+
+  OrderManager.updateOrder(order.id, { customerName: name, phone, notes });
+  storage.saveAll(OrderManager.toJSON());
+
+  UIRenderer.closeNewOrderModal();
+  UIRenderer.showToast('Customer details saved', 'success');
+
+  if (currentView === 'orderDetailView') {
+    UIRenderer.renderOrderDetail(order, OrderManager.getStatusConfig, SearchManager.formatShort);
+  }
+
+  if (pendingCustomerDetailsAction === 'pickingList') {
+    pendingCustomerDetailsAction = null;
+    _doGeneratePickingList(order.id);
+  } else if (pendingCustomerDetailsAction === 'pdf') {
+    pendingCustomerDetailsAction = null;
+    _doExportOrderPDF(order.id);
+  }
+}
+
+function handleSkipCustomerDetails() {
+  UIRenderer.closeNewOrderModal();
+
+  const order = OrderManager.getCurrentOrder();
+  if (!order) return;
+
+  if (pendingCustomerDetailsAction === 'pickingList') {
+    pendingCustomerDetailsAction = null;
+    _doGeneratePickingList(order.id);
+  } else if (pendingCustomerDetailsAction === 'pdf') {
+    pendingCustomerDetailsAction = null;
+    _doExportOrderPDF(order.id);
+  }
+}
+
+function _hasCustomerDetails(order) {
+  return !!(order.customerName || order.phone || order.notes);
+}
+
+function _promptCustomerDetails(action, orderId) {
+  pendingCustomerDetailsAction = action;
+  const order = OrderManager.getOrder(orderId);
+  if (!order) return;
+
+  document.getElementById('newOrderName').value = order.customerName || '';
+  document.getElementById('newOrderPhone').value = order.phone || '';
+  document.getElementById('newOrderNotes').value = order.notes || '';
+
+  const titleEl = document.getElementById('newOrderTitle');
+  const subEl = document.getElementById('newOrderSub');
+  if (titleEl) titleEl.textContent = 'Customer Details';
+  if (subEl) {
+    subEl.textContent = action === 'pickingList'
+      ? 'Add details before generating the picking list'
+      : 'Add details before exporting the PDF';
+  }
+
+  UIRenderer.openNewOrderModal();
+}
+
+// ── ORDER DETAIL VIEW ─────────────────────────────────────
+
+function openOrderDetail(orderId) {
+  OrderManager.setCurrentOrder(orderId);
+  const order = OrderManager.getOrder(orderId);
+  if (!order) return;
+
+  switchTo('orderDetailView');
+  UIRenderer.hidePickingList();
+  UIRenderer.renderOrderDetail(order, OrderManager.getStatusConfig, SearchManager.formatShort);
+}
+
+window._openOrder = openOrderDetail;
+
+// ── BACK NAVIGATION ───────────────────────────────────────
+
+function goBack() {
+  if (currentView === 'searchView') {
+    const orderId = OrderManager.getCurrentOrder()?.id;
+    if (orderId) {
+      openOrderDetail(orderId);
+    } else {
+      showOrdersList();
+    }
+  } else if (currentView === 'orderDetailView') {
+    showOrdersList();
+  } else if (currentView === 'ordersListView') {
+    OrdersState.scrollY = window.scrollY;
+    showProductSearch();
+  } else if (currentView === 'historyView') {
+    showOrdersList();
+  } else if (currentView === 'trashView') {
+    showOrdersList();
+  }
+}
+
+// ── HOME NAVIGATION ─────────────────────────────────────
+
+function goHome() {
+  if (currentView === 'ordersListView') {
+    OrdersState.scrollY = window.scrollY;
+  }
+  showProductSearch();
+}
+
+// ── HISTORY VIEW ──────────────────────────────────────────
+
+function showHistoryView() {
+  switchTo('historyView');
+  UIRenderer.hidePickingList();
+  renderHistoryView();
+}
+
+window._showHistoryView = showHistoryView;
+
+function renderHistoryView() {
+  const orders = OrderManager.getCompletedOrders(historyFilters);
+  UIRenderer.renderHistoryView(orders, OrderManager.getStatusConfig, historyFilters);
+}
+
+window._onHistoryFilterChange = function () {
+  const searchInput = document.getElementById('historySearchInput');
+  const dateFilter = document.getElementById('historyDateFilter');
+  const sortFilter = document.getElementById('historySortFilter');
+  const dateFrom = document.getElementById('historyDateFrom');
+  const dateTo = document.getElementById('historyDateTo');
+
+  historyFilters = {
+    query: searchInput ? searchInput.value : '',
+    dateRange: dateFilter ? dateFilter.value : 'all',
+    sort: sortFilter ? sortFilter.value : 'newest',
+    dateFrom: dateFrom ? dateFrom.value : '',
+    dateTo: dateTo ? dateTo.value : ''
+  };
+
+  renderHistoryView();
+};
+
+// ── TRASH VIEW ────────────────────────────────────────────
+
+function showTrashView() {
+  switchTo('trashView');
+  UIRenderer.hidePickingList();
+  renderTrashView();
+}
+
+window._showTrashView = showTrashView;
+
+function renderTrashView() {
+  const orders = OrderManager.getTrashOrders();
+  UIRenderer.renderTrashView(orders);
+}
+
+window._restoreOrder = function (orderId) {
+  OrderManager.restoreOrder(orderId);
+  storage.saveAll(OrderManager.toJSON());
+  UIRenderer.showToast('Order restored', 'success');
+  renderTrashView();
+};
+
+window._permanentlyDelete = function (orderId) {
+  if (!confirm('Permanently delete this order? This cannot be undone.')) return;
+  OrderManager.permanentlyDelete(orderId);
+  storage.saveAll(OrderManager.toJSON());
+  UIRenderer.showToast('Order permanently deleted');
+  renderTrashView();
+};
+
+// ── STATUS MANAGEMENT ─────────────────────────────────────
+
+function cycleOrderStatus(orderId) {
+  const newStatus = OrderManager.cycleStatus(orderId);
+  storage.saveAll(OrderManager.toJSON());
+
+  if (currentView === 'ordersListView') {
+    const orders = OrderManager.getAllOrders();
+    UIRenderer.renderOrdersList(orders, OrderManager.getStatusConfig);
+  } else if (currentView === 'orderDetailView') {
+    const order = OrderManager.getOrder(orderId);
+    if (order) {
+      UIRenderer.renderOrderDetail(order, OrderManager.getStatusConfig, SearchManager.formatShort);
+    } else {
+      // Order was moved to history (completed)
+      showOrdersList();
+    }
+  }
+
+  if (newStatus) {
+    const cfg = OrderManager.getStatusConfig(newStatus);
+    UIRenderer.showToast(`Status updated to ${cfg.label}`, 'success');
+  }
+}
+
+window._cycleStatus = cycleOrderStatus;
+
+// ── DELETE ORDER ──────────────────────────────────────────
+
+function deleteOrder(orderId) {
+  if (!confirm('Move this order to trash?')) return;
+
+  OrderManager.deleteOrder(orderId);
+  storage.saveAll(OrderManager.toJSON());
+  UIRenderer.showToast('Order moved to trash');
+  UIRenderer.hidePickingList();
+
+  if (currentView === 'orderDetailView') {
+    showOrdersList();
+  } else if (currentView === 'ordersListView') {
+    const orders = OrderManager.getAllOrders();
+    UIRenderer.renderOrdersList(orders, OrderManager.getStatusConfig);
+  }
+}
+
+window._deleteOrder = deleteOrder;
+
+// ── ADD PRODUCTS SEARCH (within an order) ─────────────────
+
+function openSearch(orderId) {
+  OrderManager.setCurrentOrder(orderId);
+  const order = OrderManager.getOrder(orderId);
+  if (!order) return;
+
+  switchTo('searchView');
+  orderSearchQuery = '';
+  orderSearchCategory = 'All';
+
+  UIRenderer.renderSearchView(order);
+  renderOrderSearchCategories();
+
+  const input = document.getElementById('searchInput');
+  if (input) {
+    input.value = '';
+    input.addEventListener('input', onOrderSearchInput);
+    input.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.target.value = ''; onOrderSearchInput(); }
+    });
+    setTimeout(() => input.focus(), 100);
+  }
+
+  const resultsEl = document.getElementById('searchResults');
+  if (resultsEl) resultsEl.innerHTML = '';
+}
+
+window._openSearch = openSearch;
+
+function closeSearch() {
+  const orderId = OrderManager.getCurrentOrder()?.id;
+  if (orderId) {
+    openOrderDetail(orderId);
+    refreshPickingListIfVisible();
+  } else {
+    showOrdersList();
+  }
+}
+
+window._closeSearch = closeSearch;
+
+function onOrderSearchInput() {
+  const q = document.getElementById('searchInput')?.value || '';
+  orderSearchQuery = q;
+  renderOrderSearchResults();
+}
+
+function renderOrderSearchCategories() {
+  const cats = SearchManager.getCategories();
+  UIRenderer.renderCategoryPills('catPills', cats, orderSearchCategory, 'window._setOrderSearchCategory');
+}
+
+window._setOrderSearchCategory = function (cat) {
+  orderSearchCategory = cat;
+  SearchManager.setCategory(cat);
+  renderOrderSearchCategories();
+  renderOrderSearchResults();
+};
+
+function renderOrderSearchResults() {
+  const shouldShow = orderSearchQuery.trim().length > 0 || orderSearchCategory !== 'All';
+  const resultsEl = document.getElementById('searchResults');
+
+  if (!shouldShow) {
+    if (resultsEl) resultsEl.innerHTML = '';
+    return;
+  }
+
+  SearchManager.setCategory(orderSearchCategory);
+  const results = SearchManager.search(orderSearchQuery);
+  UIRenderer.renderSearchResults('searchResults', results, SearchManager.formatShort, 'window._selectProductForOrder');
+}
+
+// ── ADD PRODUCT TO ORDER ──────────────────────────────────
+
+function selectProductForOrder(productId) {
+  selectedProduct = SearchManager.getProduct(productId);
+  if (!selectedProduct) return;
+  UIRenderer.openProductModal(selectedProduct, SearchManager.formatFull);
+}
+
+window._selectProductForOrder = selectProductForOrder;
+
+function handleAddToOrder() {
+  if (!selectedProduct) return;
+
+  const qty = UIRenderer.getModalQty();
+  const order = OrderManager.getCurrentOrder();
+  if (!order) {
+    UIRenderer.showToast('No active order', 'warn');
+    return;
+  }
+
+  const result = OrderManager.addItem(order.id, selectedProduct, qty);
+  storage.saveAll(OrderManager.toJSON());
+
+  if (result.action === 'updated') {
+    UIRenderer.showToast(`Updated: ${result.item.name} → ${result.item.qty} units`, 'success');
+  } else {
+    UIRenderer.showToast(`Added: ${selectedProduct.name}`, 'success');
+  }
+
+  UIRenderer.closeModal();
+  selectedProduct = null;
+  renderOrderSearchResults();
+}
+
+window.addToList = handleAddToOrder;
+
+// ── ITEM MANAGEMENT ───────────────────────────────────────
+
+function stepItemQty(orderId, productId, delta) {
+  const order = OrderManager.getOrder(orderId);
+  const item = order?.items.find(i => i.productId === productId);
+  if (!item) return;
+
+  const newQty = item.qty + delta;
+  if (newQty < 1) return;
+
+  OrderManager.updateItemQty(orderId, productId, newQty);
+  storage.saveAll(OrderManager.toJSON());
+
+  if (currentView === 'orderDetailView') {
+    UIRenderer.renderOrderDetail(order, OrderManager.getStatusConfig, SearchManager.formatShort);
+  }
+
+  refreshPickingListIfVisible();
+}
+
+window._stepItemQty = stepItemQty;
+
+function removeItem(orderId, productId) {
+  const order = OrderManager.getOrder(orderId);
+  const item = order.items.find(i => i.productId === productId);
+  const name = item ? item.name : 'Item';
+
+  OrderManager.removeItem(orderId, productId);
+  storage.saveAll(OrderManager.toJSON());
+  UIRenderer.showToast(`Removed: ${name}`);
+
+  if (currentView === 'orderDetailView') {
+    UIRenderer.renderOrderDetail(order, OrderManager.getStatusConfig, SearchManager.formatShort);
+  }
+
+  refreshPickingListIfVisible();
+}
+
+window._removeItem = removeItem;
+
+// ── PICKING LIST ──────────────────────────────────────────
+
+function generatePickingList(orderId) {
+  const order = OrderManager.getOrder(orderId);
+  if (!order) return;
+
+  if (!_hasCustomerDetails(order)) {
+    _promptCustomerDetails('pickingList', orderId);
+    return;
+  }
+
+  _doGeneratePickingList(orderId);
+}
+
+function _doGeneratePickingList(orderId) {
+  const pickingList = OrderManager.generatePickingList(orderId);
+  if (!pickingList) {
+    UIRenderer.showToast('No items in this order', 'warn');
+    return;
+  }
+
+  window._currentPickingList = pickingList;
+  UIRenderer.renderPickingList(pickingList, SearchManager.formatShort);
+  UIRenderer.showToast('Picking list generated', 'success');
+
+  setTimeout(() => {
+    document.getElementById('pickSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 30);
+}
+
+window._generatePickingList = generatePickingList;
+
+function editOrderFromPickingList(orderId) {
+  scrollMemory.orderDetailView = window.scrollY;
+  openOrderDetail(orderId);
+}
+
+window._editOrderFromPickingList = editOrderFromPickingList;
+
+function refreshPickingListIfVisible() {
+  const section = document.getElementById('pickSection');
+  if (section && section.style.display !== 'none') {
+    const order = OrderManager.getCurrentOrder();
+    if (order) {
+      const pickingList = OrderManager.generatePickingList(order.id);
+      if (pickingList) {
+        window._currentPickingList = pickingList;
+        UIRenderer.renderPickingList(pickingList, SearchManager.formatShort);
+      }
+    }
+  }
+}
+
+window._refreshPickingListIfVisible = refreshPickingListIfVisible;
+
+function closePickingList() {
+  UIRenderer.hidePickingList();
+}
+
+window._closePickingList = closePickingList;
+
+// ── PDF EXPORTS ─────────────────────────────────────────
+
+const PDF_TABLE_CSS = `
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; padding: 24px; color: #111; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+    h1 { font-size: 20px; font-weight: 700; margin-bottom: 2px; }
+    .meta { font-size: 11px; color: #777; }
+    .status-pill { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; }
+    .route-note { background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 6px; padding: 8px 12px; margin-bottom: 10px; font-size: 11px; color: #0369a1; }
+    table { width: 100%; border-collapse: collapse; margin-top: 4px; table-layout: auto; }
+    th { background: #1c2b3a; color: #fff; padding: 7px 12px; font-size: 10px;
+         text-align: left; text-transform: uppercase; letter-spacing: .06em; }
+    td { padding: 6px 12px; border-bottom: 1px solid #e5e5e5; font-size: 13px; }
+    th:nth-child(1), td:nth-child(1) { width: 1%; white-space: nowrap; text-align: center; color: #555; }
+    th:nth-child(3), td:nth-child(3) { width: 1%; white-space: nowrap; font-family: monospace; font-size: 12px; }
+    th:nth-child(4), td:nth-child(4) { width: 1%; white-space: nowrap; text-align: center; font-weight: 600; }
+    tr:last-child td { border-bottom: 2px solid #1c2b3a; }
+    tr:nth-child(even) { background: #f8f8f8; }
+    tr:nth-child(odd)  { background: #ffffff; }
+    .footer { margin-top: 16px; font-size: 10px; color: #aaa; text-align: right; }
+    .print-btn { margin-top: 16px; padding: 8px 20px; background: #2563eb; color: #fff;
+      border: none; border-radius: 6px; font-size: 13px; cursor: pointer; }
+    @media print { .print-btn, .no-print { display: none !important; } }`;
+
+function exportOrderPDF(orderId) {
+  const order = OrderManager.getOrder(orderId);
+  if (!order || !order.items.length) {
+    UIRenderer.showToast('No items to export', 'warn');
+    return;
+  }
+
+  if (!_hasCustomerDetails(order)) {
+    _promptCustomerDetails('pdf', orderId);
+    return;
+  }
+
+  _doExportOrderPDF(orderId);
+}
+
+function _doExportOrderPDF(orderId) {
+  const order = OrderManager.getOrder(orderId);
+  if (!order || !order.items.length) {
+    UIRenderer.showToast('No items to export', 'warn');
+    return;
+  }
+
+  const cfg = OrderManager.getStatusConfig(order.status);
+  const dateStr = new Date(order.createdAt).toLocaleString('en-IN', {
+    dateStyle: 'medium', timeStyle: 'short'
+  });
+
+  const rows = order.items.map((p, i) => `
+    <tr>
+      <td>${i + 1}</td>
+      <td><strong>${p.name}</strong></td>
+      <td>${SearchManager.formatShort(p)}</td>
+      <td>${p.qty}</td>
+    </tr>`
+  ).join('');
+
+  const phoneRow = order.phone ? `<div style="margin-top:4px;font-size:13px;color:#555">Phone: ${order.phone}</div>` : '';
+  const notesRow = order.notes ? `<div style="margin-top:4px;font-size:13px;color:#555;font-style:italic">Notes: ${order.notes}</div>` : '';
+  const displayName = order.customerName || 'Walk-in';
+
+  const w = window.open('', '_blank');
+  w.document.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Order ${order.ref} — ${displayName}</title>
+  <style>${PDF_TABLE_CSS}</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>Order ${order.ref}</h1>
+      <div style="font-size:14px;font-weight:600;margin-top:2px">${displayName}</div>
+      ${phoneRow}
+      ${notesRow}
+      <div class="meta" style="margin-top:4px">${dateStr} &nbsp;|&nbsp; ${order.items.length} product(s)</div>
+    </div>
+    <div>
+      <span class="status-pill" style="background:${cfg.bg};color:${cfg.color};border:1px solid ${cfg.color}">${cfg.label}</span>
+    </div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Product Name</th>
+        <th>Location</th>
+        <th>Req Qty</th>
+      </tr>
+    </thead>
+    <tbody>${rows}</tbody>
+  </table>
+  <div class="footer">RackFinder — Hardware Store Operations</div>
+  <div class="no-print">
+    <button class="print-btn" onclick="window.print()">🖨 Print / Save as PDF</button>
+  </div>
+</body>
+</html>`);
+  w.document.close();
+}
+
+window._exportOrderPDF = exportOrderPDF;
+window._promptCustomerDetails = _promptCustomerDetails;
+window.handleSkipCustomerDetails = handleSkipCustomerDetails;
+
+function exportPickingListPDF() {
+  const pl = window._currentPickingList;
+  if (!pl || !pl.items.length) {
+    UIRenderer.showToast('Generate picking list first', 'warn');
+    return;
+  }
+
+  const rows = pl.items.map((p, i) => `
+    <tr>
+      <td>${i + 1}</td>
+      <td><strong>${p.name}</strong></td>
+      <td>${SearchManager.formatShort(p)}</td>
+      <td>${p.qty}</td>
+    </tr>`
+  ).join('');
+
+  const now = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  const displayName = pl.customerName || 'Walk-in';
+
+  const w = window.open('', '_blank');
+  w.document.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Picking List — ${displayName} — ${now}</title>
+  <style>${PDF_TABLE_CSS}</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>Picking List</h1>
+      <div style="font-size:14px;font-weight:500;margin-top:2px">${displayName} — Ref: ${pl.ref}</div>
+      <div class="meta">Generated: ${now} &nbsp;|&nbsp; ${pl.items.length} product(s)</div>
+    </div>
+  </div>
+  <div class="route-note">
+    <strong>📍 Optimized route:</strong> Items are sorted by Rack → Row → Column for efficient picking.
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Product Name</th>
+        <th>Location</th>
+        <th>Req Qty</th>
+      </tr>
+    </thead>
+    <tbody>${rows}</tbody>
+  </table>
+  <div class="footer">RackFinder — Hardware Store Operations</div>
+  <div class="no-print">
+    <button class="print-btn" onclick="window.print()">🖨 Print / Save as PDF</button>
+  </div>
+</body>
+</html>`);
+  w.document.close();
+}
+
+window._exportPickingListPDF = exportPickingListPDF;
+
+// ── MODAL HANDLERS ────────────────────────────────────────
+
+function closeModal(e) {
+  if (e && e.target !== document.getElementById('modalWrap')) return;
+  UIRenderer.closeModal();
+  selectedProduct = null;
+}
+
+function closeModalBtn() {
+  UIRenderer.closeModal();
+  selectedProduct = null;
+}
+
+function closeNewOrderModalBtn() {
+  UIRenderer.closeNewOrderModal();
+}
+
+function stepModalQty(delta) {
+  const current = UIRenderer.getModalQty();
+  UIRenderer.setModalQty(current + delta);
+}
+
+window._stepModalQty = stepModalQty;

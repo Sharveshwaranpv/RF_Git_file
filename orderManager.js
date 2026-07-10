@@ -1,0 +1,415 @@
+// ============================================================
+//  ORDERMANAGER.JS  —  Order State & Business Logic (Phase 2.0)
+//  Added: Reference Numbers, Completed History, Trash Bin,
+//         Order Lifecycle, History Filters, Future Compatibility
+//  Single source of truth for all order operations.
+//  No DOM manipulation here — pure data layer.
+// ============================================================
+
+const OrderManager = (function () {
+  // ── STATE ─────────────────────────────────────────────────
+  let orders = [];           // active orders (pending + picking)
+  let completedOrders = [];  // completed history
+  let trashOrders = [];      // trash bin (auto-delete after 3 days)
+  let currentOrderId = null; // order being actively edited
+  let nextId = 1;
+  let nextRefSeq = 1;        // next reference number sequence
+
+  // ── STATUS CONFIG ─────────────────────────────────────────
+  const STATUS = {
+    PENDING:   { value: 'pending',   label: 'Pending',   color: '#DC2626', bg: '#FEF2F2' },
+    PICKING:   { value: 'picking',   label: 'Picking',   color: '#D97706', bg: '#FFFBEB' },
+    COMPLETED: { value: 'completed', label: 'Completed', color: '#16A34A', bg: '#F0FDF4' }
+  };
+
+  // ── REFERENCE NUMBER GENERATOR ──────────────────────────
+  // Excel-style alphabetical sequence: 1..999, A1..A999, B1..B999, ... Z999, AA1..AA999, ...
+  function numToExcelAlpha(n) {
+    n -= 1; // 1-based to 0-based
+    let result = "";
+    while (n >= 0) {
+      result = String.fromCharCode(n % 26 + 65) + result;
+      n = Math.floor(n / 26) - 1;
+    }
+    return result;
+  }
+
+  function generateRefNumber(seq) {
+    if (seq <= 999) return String(seq);
+    const cycle = Math.floor((seq - 1) / 999);
+    const num = ((seq - 1) % 999) + 1;
+    const prefix = numToExcelAlpha(cycle);
+    return prefix + num;
+  }
+
+  // ── INIT ──────────────────────────────────────────────────
+  function init(savedData) {
+    const data = savedData || {};
+    orders = data.orders || [];
+    completedOrders = data.completedOrders || [];
+    trashOrders = data.trashOrders || [];
+
+    // Compute nextId from all collections
+    const allIds = [
+      ...orders.map(o => o.id),
+      ...completedOrders.map(o => o.id),
+      ...trashOrders.map(o => o.id)
+    ];
+    if (allIds.length > 0) {
+      nextId = Math.max(...allIds) + 1;
+    }
+
+    // Compute nextRefSeq from all collections
+    const allRefs = [
+      ...orders.map(o => o.refSeq),
+      ...completedOrders.map(o => o.refSeq),
+      ...trashOrders.map(o => o.refSeq)
+    ].filter(Boolean);
+    if (allRefs.length > 0) {
+      nextRefSeq = Math.max(...allRefs) + 1;
+    }
+
+    // Auto-expire trash older than 3 days
+    _expireTrash();
+  }
+
+  function _expireTrash() {
+    const cutoff = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    trashOrders = trashOrders.filter(o => {
+      const deletedAt = new Date(o.deletedAt || o.createdAt);
+      return deletedAt >= cutoff;
+    });
+  }
+
+  // ── REFERENCE NUMBER HELPERS ──────────────────────────────
+  function getNextRefNumber() {
+    return generateRefNumber(nextRefSeq);
+  }
+
+  function consumeRefNumber() {
+    const ref = generateRefNumber(nextRefSeq);
+    nextRefSeq++;
+    return ref;
+  }
+
+  // ── CRUD ──────────────────────────────────────────────────
+
+  function createOrder({ customerName = '', phone = '', notes = '' }) {
+    const ref = consumeRefNumber();
+    const order = {
+      id: nextId++,
+      ref: ref,
+      refSeq: nextRefSeq - 1,
+      customerName: customerName.trim(),
+      phone: phone.trim(),
+      notes: notes.trim(),
+      status: STATUS.PENDING.value,
+      createdAt: new Date(),
+      completedAt: null,
+      deletedAt: null,
+      items: []
+    };
+    orders.unshift(order);
+    currentOrderId = order.id;
+    return order;
+  }
+
+  function getOrder(id) {
+    // Search active, completed, and trash
+    return orders.find(o => o.id === id)
+      || completedOrders.find(o => o.id === id)
+      || trashOrders.find(o => o.id === id)
+      || null;
+  }
+
+  function getActiveOrder(id) {
+    return orders.find(o => o.id === id) || null;
+  }
+
+  function getCurrentOrder() {
+    return currentOrderId ? getOrder(currentOrderId) : null;
+  }
+
+  function setCurrentOrder(id) {
+    currentOrderId = id;
+  }
+
+  function getAllOrders() {
+    // Active orders only (pending + picking)
+    return [...orders].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  }
+
+  function getCompletedOrders(filters = {}) {
+    let result = [...completedOrders];
+
+    // Date filter
+    if (filters.dateRange) {
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const yesterday = new Date(today); yesterday.setDate(yesterday.getDate() - 1);
+      const weekStart = new Date(today); weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+      const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+
+      result = result.filter(o => {
+        const d = new Date(o.completedAt || o.createdAt);
+        switch (filters.dateRange) {
+          case 'today': return d >= today;
+          case 'yesterday': return d >= yesterday && d < today;
+          case 'thisWeek': return d >= weekStart;
+          case 'thisMonth': return d >= monthStart;
+          case 'custom':
+            if (filters.dateFrom && filters.dateTo) {
+              return d >= new Date(filters.dateFrom) && d <= new Date(filters.dateTo);
+            }
+            return true;
+          default: return true;
+        }
+      });
+    }
+
+    // Search filter
+    if (filters.query) {
+      const q = filters.query.toLowerCase().trim();
+      result = result.filter(o => {
+        const haystack = [
+          o.customerName || '',
+          o.ref || '',
+          String(o.id),
+          o.phone || '',
+          ...(o.items || []).map(i => i.name)
+        ].join(' ').toLowerCase();
+        return haystack.includes(q);
+      });
+    }
+
+    // Sort
+    if (filters.sort === 'oldest') {
+      result.sort((a, b) => new Date(a.completedAt || a.createdAt) - new Date(b.completedAt || b.createdAt));
+    } else {
+      result.sort((a, b) => new Date(b.completedAt || b.createdAt) - new Date(a.completedAt || a.createdAt));
+    }
+
+    return result;
+  }
+
+  function getTrashOrders() {
+    _expireTrash();
+    return [...trashOrders].sort((a, b) => new Date(b.deletedAt) - new Date(a.deletedAt));
+  }
+
+  function updateOrder(id, updates) {
+    const order = getOrder(id);
+    if (!order) return null;
+    Object.assign(order, updates);
+    return order;
+  }
+
+  // ── STATUS & LIFECYCLE ────────────────────────────────────
+
+  function cycleStatus(id) {
+    const order = getActiveOrder(id);
+    if (!order) return null;
+    const seq = [STATUS.PENDING.value, STATUS.PICKING.value, STATUS.COMPLETED.value];
+    const idx = seq.indexOf(order.status);
+    const newStatus = seq[(idx + 1) % seq.length];
+    order.status = newStatus;
+
+    // If completed, move to history
+    if (newStatus === STATUS.COMPLETED.value) {
+      order.completedAt = new Date();
+      const idx2 = orders.findIndex(o => o.id === id);
+      if (idx2 !== -1) {
+        completedOrders.unshift(orders[idx2]);
+        orders.splice(idx2, 1);
+      }
+    }
+
+    return newStatus;
+  }
+
+  function setStatus(id, statusValue) {
+    const order = getActiveOrder(id);
+    if (!order) return false;
+    order.status = statusValue;
+
+    if (statusValue === STATUS.COMPLETED.value) {
+      order.completedAt = new Date();
+      const idx = orders.findIndex(o => o.id === id);
+      if (idx !== -1) {
+        completedOrders.unshift(orders[idx]);
+        orders.splice(idx, 1);
+      }
+    }
+    return true;
+  }
+
+  function getStatusConfig(statusValue) {
+    return Object.values(STATUS).find(s => s.value === statusValue) || STATUS.PENDING;
+  }
+
+  // ── DELETE / TRASH / RESTORE ────────────────────────────
+
+  function deleteOrder(id) {
+    // Move to trash instead of permanent delete
+    const idx = orders.findIndex(o => o.id === id);
+    if (idx !== -1) {
+      const order = orders[idx];
+      order.deletedAt = new Date();
+      order.status = 'deleted';
+      trashOrders.unshift(order);
+      orders.splice(idx, 1);
+      if (currentOrderId === id) currentOrderId = null;
+      return true;
+    }
+
+    // Also allow deleting from completed (moves to trash)
+    const cidx = completedOrders.findIndex(o => o.id === id);
+    if (cidx !== -1) {
+      const order = completedOrders[cidx];
+      order.deletedAt = new Date();
+      order.status = 'deleted';
+      trashOrders.unshift(order);
+      completedOrders.splice(cidx, 1);
+      if (currentOrderId === id) currentOrderId = null;
+      return true;
+    }
+
+    return false;
+  }
+
+  function restoreOrder(id) {
+    const idx = trashOrders.findIndex(o => o.id === id);
+    if (idx === -1) return false;
+    const order = trashOrders[idx];
+    order.deletedAt = null;
+    order.status = order.completedAt ? STATUS.COMPLETED.value : STATUS.PENDING.value;
+
+    if (order.completedAt) {
+      completedOrders.unshift(order);
+    } else {
+      orders.unshift(order);
+    }
+    trashOrders.splice(idx, 1);
+    return true;
+  }
+
+  function permanentlyDelete(id) {
+    const idx = trashOrders.findIndex(o => o.id === id);
+    if (idx === -1) return false;
+    trashOrders.splice(idx, 1);
+    if (currentOrderId === id) currentOrderId = null;
+    return true;
+  }
+
+  // ── ITEMS ─────────────────────────────────────────────────
+
+  function addItem(orderId, product, qty = 1) {
+    const order = getOrder(orderId);
+    if (!order) return null;
+
+    const existing = order.items.find(i => i.productId === product.id);
+    if (existing) {
+      existing.qty += qty;
+      return { action: 'updated', item: existing };
+    }
+
+    const item = {
+      productId: product.id,
+      name: product.name,
+      cat: product.cat,
+      rack: product.rack,
+      row: product.row,
+      col: product.col,
+      qty: qty
+    };
+    order.items.push(item);
+    return { action: 'added', item };
+  }
+
+  function updateItemQty(orderId, productId, qty) {
+    const order = getOrder(orderId);
+    if (!order) return false;
+    const item = order.items.find(i => i.productId === productId);
+    if (!item) return false;
+    item.qty = Math.max(1, parseInt(qty) || 1);
+    return true;
+  }
+
+  function removeItem(orderId, productId) {
+    const order = getOrder(orderId);
+    if (!order) return false;
+    const idx = order.items.findIndex(i => i.productId === productId);
+    if (idx === -1) return false;
+    order.items.splice(idx, 1);
+    return true;
+  }
+
+  function clearItems(orderId) {
+    const order = getOrder(orderId);
+    if (!order) return false;
+    order.items = [];
+    return true;
+  }
+
+  // ── PICKING LIST GENERATOR ──────────────────────────────
+
+  function generatePickingList(orderId) {
+    const order = getOrder(orderId);
+    if (!order) return null;
+
+    const sorted = [...order.items].sort((a, b) => {
+      if (a.rack !== b.rack) return a.rack.localeCompare(b.rack);
+      if ((a.row || 0) !== (b.row || 0)) return (a.row || 0) - (b.row || 0);
+      return (a.col || '').localeCompare(b.col || '');
+    });
+
+    return {
+      orderId: order.id,
+      ref: order.ref,
+      customerName: order.customerName,
+      status: order.status,
+      createdAt: order.createdAt,
+      items: sorted
+    };
+  }
+
+  // ── SERIALIZATION ─────────────────────────────────────────
+
+  function toJSON() {
+    return {
+      orders: orders.map(o => ({ ...o, createdAt: o.createdAt.toISOString(), completedAt: o.completedAt ? o.completedAt.toISOString() : null, deletedAt: o.deletedAt ? o.deletedAt.toISOString() : null })),
+      completedOrders: completedOrders.map(o => ({ ...o, createdAt: o.createdAt.toISOString(), completedAt: o.completedAt ? o.completedAt.toISOString() : null, deletedAt: o.deletedAt ? o.deletedAt.toISOString() : null })),
+      trashOrders: trashOrders.map(o => ({ ...o, createdAt: o.createdAt.toISOString(), completedAt: o.completedAt ? o.completedAt.toISOString() : null, deletedAt: o.deletedAt ? o.deletedAt.toISOString() : null })),
+      nextRefSeq: nextRefSeq
+    };
+  }
+
+  // ── PUBLIC API ────────────────────────────────────────────
+  return {
+    init,
+    createOrder,
+    getOrder,
+    getActiveOrder,
+    getCurrentOrder,
+    setCurrentOrder,
+    getAllOrders,
+    getCompletedOrders,
+    getTrashOrders,
+    updateOrder,
+    deleteOrder,
+    restoreOrder,
+    permanentlyDelete,
+    cycleStatus,
+    setStatus,
+    getStatusConfig,
+    addItem,
+    updateItemQty,
+    removeItem,
+    clearItems,
+    generatePickingList,
+    toJSON,
+    STATUS,
+    getNextRefNumber,
+    generateRefNumber
+  };
+})();
