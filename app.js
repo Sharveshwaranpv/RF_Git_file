@@ -52,6 +52,17 @@ document.addEventListener('DOMContentLoaded', () => {
       UIRenderer.closeModal();
       UIRenderer.closeNewOrderModal();
     }
+    // Enter on the product modal (but NOT when focus is on the qty input —
+    // that input handles Enter itself to avoid double-firing).
+    if (e.key === 'Enter' && !e.repeat) {
+      const modal = document.getElementById('modalWrap');
+      const isModalOpen = modal && modal.classList.contains('open');
+      const focusOnQtyInput = document.activeElement && document.activeElement.id === 'mQtyValue';
+      if (isModalOpen && selectedProduct && !focusOnQtyInput) {
+        e.preventDefault();
+        window._modalQtyCommitAndAdd();
+      }
+    }
   });
 
   const newOrderForm = document.getElementById('newOrderForm');
@@ -529,6 +540,12 @@ function handleAddToOrder() {
   UIRenderer.closeModal();
   selectedProduct = null;
   renderOrderSearchResults();
+
+  // Return focus to search input so the user can immediately search for the next product.
+  setTimeout(() => {
+    const searchInput = document.getElementById('searchInput');
+    if (searchInput) searchInput.focus();
+  }, 50);
 }
 
 window.addToList = handleAddToOrder;
@@ -827,3 +844,79 @@ function stepModalQty(delta) {
 }
 
 window._stepModalQty = stepModalQty;
+
+// ── EDITABLE QTY HANDLERS (order detail stepper) ──────────
+
+// Called when Enter is pressed or Arrow keys change value in an item stepper input.
+// The input's onkeydown already updated its value — we just need to persist it.
+window._onQtyInputCommit = function (input) {
+  const raw = parseInt(input.value, 10);
+  const safe = isNaN(raw) || raw < 1 ? 1 : raw;
+  input.value = safe;
+
+  // Resolve orderId and productId from sibling buttons' onclick attributes
+  const stepper = input.closest('.qty-stepper');
+  if (!stepper) return;
+  const decBtn = stepper.querySelector('.qty-btn');
+  if (!decBtn) return;
+
+  // onclick is e.g. "event.stopPropagation();window._stepItemQty(3, 12, -1)"
+  const match = decBtn.getAttribute('onclick').match(/_stepItemQty\((\d+),\s*(\d+)/);
+  if (!match) return;
+
+  const orderId = parseInt(match[1], 10);
+  const productId = parseInt(match[2], 10);
+
+  OrderManager.updateItemQty(orderId, productId, safe);
+  storage.saveAll(OrderManager.toJSON());
+  refreshPickingListIfVisible();
+};
+
+// Restore previous valid value if field is left empty or invalid.
+window._onQtyInputBlur = function (input) {
+  const raw = parseInt(input.value, 10);
+  if (isNaN(raw) || raw < 1) {
+    // Recover from OrderManager
+    const stepper = input.closest('.qty-stepper');
+    const decBtn = stepper ? stepper.querySelector('.qty-btn') : null;
+    if (decBtn) {
+      const match = decBtn.getAttribute('onclick').match(/_stepItemQty\((\d+),\s*(\d+)/);
+      if (match) {
+        const order = OrderManager.getOrder(parseInt(match[1], 10));
+        const item = order?.items.find(i => i.productId === parseInt(match[2], 10));
+        input.value = item ? item.qty : 1;
+        return;
+      }
+    }
+    input.value = 1;
+  } else {
+    window._onQtyInputCommit(input);
+  }
+};
+
+// ── MODAL: Enter key adds product, then returns focus to search ──
+
+// Prevent duplicate Enter submissions
+let _modalAddPending = false;
+
+window._modalQtyCommitAndAdd = function () {
+  if (_modalAddPending) return;
+  if (!selectedProduct) return;
+  _modalAddPending = true;
+
+  // Normalise the qty input value before reading
+  const el = document.getElementById('mQtyValue');
+  if (el) {
+    const v = parseInt(el.value, 10);
+    el.value = isNaN(v) || v < 1 ? 1 : v;
+  }
+
+  handleAddToOrder();
+  _modalAddPending = false;
+
+  // Return focus to the order search input (keyboard efficiency)
+  setTimeout(() => {
+    const searchInput = document.getElementById('searchInput');
+    if (searchInput) searchInput.focus();
+  }, 50);
+};

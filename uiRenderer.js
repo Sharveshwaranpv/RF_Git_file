@@ -481,12 +481,28 @@ const UIRenderer = (function () {
 
   // ── QTY STEPPER ───────────────────────────────────────────
 
-  function renderQtyStepper({ value, size = '', onDec, onInc }) {
+  function renderQtyStepper({ value, size = '', onDec, onInc, inputId = '' }) {
     const sizeClass = size ? ` ${size}` : '';
+    const idAttr = inputId ? ` id="${inputId}"` : '';
+    // onDec/onInc are JS strings like "window._stepItemQty(id, pid, -1)"
+    // Extract the base call so we can also use it for direct input changes.
     return `
       <div class="qty-stepper${sizeClass}">
         <button type="button" class="qty-btn" onclick="event.stopPropagation();${onDec}" aria-label="Decrease quantity">−</button>
-        <span class="qty-value">${value}</span>
+        <input${idAttr}
+          type="number"
+          class="qty-value qty-input"
+          value="${value}"
+          min="1"
+          inputmode="numeric"
+          aria-label="Quantity"
+          onclick="event.stopPropagation();this.select()"
+          onkeydown="event.stopPropagation();
+            if(event.key==='ArrowUp'){event.preventDefault();var v=Math.max(1,(parseInt(this.value)||1)+1);this.value=v;window._onQtyInputCommit(this);}
+            else if(event.key==='ArrowDown'){event.preventDefault();var v=Math.max(1,(parseInt(this.value)||1)-1);this.value=v;window._onQtyInputCommit(this);}
+            else if(event.key==='Enter'){event.preventDefault();window._onQtyInputCommit(this);}"
+          onblur="window._onQtyInputBlur(this)"
+        />
         <button type="button" class="qty-btn" onclick="event.stopPropagation();${onInc}" aria-label="Increase quantity">+</button>
       </div>`;
   }
@@ -514,12 +530,14 @@ const UIRenderer = (function () {
 
   function setModalQty(val) {
     const safe = Math.max(1, parseInt(val, 10) || 1);
-    document.getElementById('mQtyValue').textContent = safe;
+    const el = document.getElementById('mQtyValue');
+    if (el) el.value = safe;
     return safe;
   }
 
   function getModalQty() {
-    return parseInt(document.getElementById('mQtyValue').textContent, 10) || 1;
+    const el = document.getElementById('mQtyValue');
+    return Math.max(1, parseInt(el ? el.value : '1', 10) || 1);
   }
 
   // ── NEW ORDER MODAL ─────────────────────────────────────
