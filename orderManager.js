@@ -228,16 +228,37 @@ const OrderManager = (function () {
   }
 
   function setStatus(id, statusValue) {
-    const order = getActiveOrder(id);
+    // Search in active, completed, and trash
+    let order = getActiveOrder(id);
+    let fromCompleted = false;
+
+    if (!order) {
+      const cidx = completedOrders.findIndex(o => o.id === id);
+      if (cidx !== -1) {
+        order = completedOrders[cidx];
+        fromCompleted = true;
+      }
+    }
+
     if (!order) return false;
     order.status = statusValue;
 
     if (statusValue === STATUS.COMPLETED.value) {
       order.completedAt = new Date();
-      const idx = orders.findIndex(o => o.id === id);
-      if (idx !== -1) {
-        completedOrders.unshift(orders[idx]);
-        orders.splice(idx, 1);
+      if (!fromCompleted) {
+        const idx = orders.findIndex(o => o.id === id);
+        if (idx !== -1) {
+          completedOrders.unshift(orders[idx]);
+          orders.splice(idx, 1);
+        }
+      }
+    } else if (fromCompleted) {
+      // Moving from completed back to active
+      order.completedAt = null;
+      const cidx = completedOrders.findIndex(o => o.id === id);
+      if (cidx !== -1) {
+        orders.unshift(completedOrders[cidx]);
+        completedOrders.splice(cidx, 1);
       }
     }
     return true;

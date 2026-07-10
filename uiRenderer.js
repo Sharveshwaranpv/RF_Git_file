@@ -143,10 +143,22 @@ const UIRenderer = (function () {
               <div class="order-card-name">${displayName}</div>
               <div class="order-card-sub">Ref: ${o.ref} · ${o.items.length} product(s) · ${dateStr}</div>
             </div>
-            <span class="status-badge" style="background:${cfg.bg};color:${cfg.color};border:1px solid ${cfg.color}22"
-              onclick="event.stopPropagation();window._cycleStatus(${o.id})">
-              ${cfg.label}
-            </span>
+            <div class="status-dropdown-wrap" onclick="event.stopPropagation();window._toggleStatusDropdown(${o.id}, event)">
+              <span class="status-badge" style="background:${cfg.bg};color:${cfg.color};border:1px solid ${cfg.color}22">
+                ${cfg.label}
+              </span>
+              <div class="status-dropdown" id="statusDropdown_${o.id}">
+                <div class="status-dropdown-item${o.status === 'pending' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'pending')">
+                  <span class="status-dot" style="background:#DC2626"></span> Pending
+                </div>
+                <div class="status-dropdown-item${o.status === 'picking' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'picking')">
+                  <span class="status-dot" style="background:#D97706"></span> Picking
+                </div>
+                <div class="status-dropdown-item${o.status === 'completed' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'completed')">
+                  <span class="status-dot" style="background:#16A34A"></span> Completed
+                </div>
+              </div>
+            </div>
           </div>`;
       }).join('');
     }
@@ -198,10 +210,22 @@ const UIRenderer = (function () {
       </div>
       <div class="order-info-row">
         <span class="order-info-label">Status</span>
-        <span class="status-badge" style="background:${cfg.bg};color:${cfg.color};border:1px solid ${cfg.color}22;cursor:pointer"
-          onclick="window._cycleStatus(${order.id})">
-          ${cfg.label}
-        </span>
+        <div class="status-dropdown-wrap" onclick="window._toggleStatusDropdown(${order.id}, event)">
+          <span class="status-badge" style="background:${cfg.bg};color:${cfg.color};border:1px solid ${cfg.color}22">
+            ${cfg.label}
+          </span>
+          <div class="status-dropdown" id="statusDropdown_${order.id}">
+            <div class="status-dropdown-item${order.status === 'pending' ? ' active' : ''}" onclick="window._setOrderStatus(${order.id}, 'pending')">
+              <span class="status-dot" style="background:#DC2626"></span> Pending
+            </div>
+            <div class="status-dropdown-item${order.status === 'picking' ? ' active' : ''}" onclick="window._setOrderStatus(${order.id}, 'picking')">
+              <span class="status-dot" style="background:#D97706"></span> Picking
+            </div>
+            <div class="status-dropdown-item${order.status === 'completed' ? ' active' : ''}" onclick="window._setOrderStatus(${order.id}, 'completed')">
+              <span class="status-dot" style="background:#16A34A"></span> Completed
+            </div>
+          </div>
+        </div>
       </div>
     </div>`;
 
@@ -255,9 +279,14 @@ const UIRenderer = (function () {
             <i class="ti ti-file-invoice" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
             ${displayName} <span style="font-family:var(--mono);font-size:12px;color:var(--text-3);margin-left:4px">Ref: ${order.ref}</span>
           </div>
-          <button class="btn-ghost" onclick="window._deleteOrder(${order.id})" style="margin-left:0">
-            <i class="ti ti-trash" aria-hidden="true"></i> Delete
-          </button>
+          <div style="display:flex;gap:8px;flex-shrink:0">
+            <button class="btn-header secondary" onclick="window._openNewOrderFromDetail()" style="padding:5px 12px;font-size:12px">
+              <i class="ti ti-plus" aria-hidden="true"></i> New Order
+            </button>
+            <button class="btn-ghost" onclick="window._deleteOrder(${order.id})" style="margin-left:0">
+              <i class="ti ti-trash" aria-hidden="true"></i> Delete
+            </button>
+          </div>
         </div>
         ${infoHtml}
         <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">
@@ -363,15 +392,17 @@ const UIRenderer = (function () {
           <small>Completed orders will appear here automatically.</small>
         </div>`;
     } else {
-      completedHtml = orders.map(o => {
+      const listHtml = orders.map(o => {
         const cfg = statusConfigFn(o.status);
         const dateStr = new Date(o.completedAt || o.createdAt).toLocaleDateString('en-IN', {
           day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
         });
         const displayName = o.customerName || 'Walk-in';
         return `
-          <div class="order-card" onclick="window._openOrder(${o.id})" role="button" tabindex="0"
+          <div class="order-card" style="align-items:center" onclick="if(event.target.closest('.history-item-check'))return;window._openOrder(${o.id})" role="button" tabindex="0"
             onkeydown="if(event.key==='Enter')window._openOrder(${o.id})">
+            <input type="checkbox" class="history-item-check" data-id="${o.id}"
+              onclick="event.stopPropagation();window._onHistorySelectionChange()" />
             <div class="order-card-main">
               <div class="order-card-name">${displayName}</div>
               <div class="order-card-sub">Ref: ${o.ref} · ${o.items.length} product(s) · ${dateStr}</div>
@@ -381,6 +412,20 @@ const UIRenderer = (function () {
             </span>
           </div>`;
       }).join('');
+
+      completedHtml = `
+        <div class="trash-toolbar">
+          <label class="trash-select-all">
+            <input type="checkbox" id="historySelectAll" onclick="window._onHistorySelectAll(this)" />
+            Select All
+          </label>
+          <button class="btn-ghost" id="historyDeleteSelectedBtn" disabled
+            style="padding:5px 14px;font-size:12px;margin-left:auto;color:var(--danger);border-color:#FCA5A5"
+            onclick="window._deleteHistorySelected()">
+            <i class="ti ti-trash" aria-hidden="true"></i> Move to Trash
+          </button>
+        </div>
+        <div id="historyList">${listHtml}</div>`;
     }
 
     container.innerHTML = `
@@ -534,7 +579,7 @@ const UIRenderer = (function () {
 
   function openProductModal(product, formatFullFn) {
     const loc = formatFullFn(product);
-    document.getElementById('mName').textContent = product.name;
+    document.getElementById('mProdName').textContent = product.name;
     document.getElementById('mCat').textContent = product.cat;
     document.getElementById('mRack').textContent = loc.rack;
     document.getElementById('mDetail').textContent = loc.detail;

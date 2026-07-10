@@ -260,6 +260,17 @@ function handleSkipCustomerDetails() {
   }
 }
 
+// ── NEW ORDER FROM DETAIL (Task 2) ────────────────────────
+
+function openNewOrderFromDetail() {
+  const newOrder = OrderManager.createOrder({ customerName: '', phone: '', notes: '' });
+  storage.saveAll(OrderManager.toJSON());
+  UIRenderer.showToast(`Order ${newOrder.ref} created`, 'success');
+  openOrderDetail(newOrder.id);
+}
+
+window._openNewOrderFromDetail = openNewOrderFromDetail;
+
 function _hasCustomerDetails(order) {
   return !!(order.customerName || order.phone || order.notes);
 }
@@ -457,10 +468,62 @@ window._deleteSelected = function () {
   renderTrashPanel();
 };
 
+// ── HISTORY COMPLETED BATCH SELECTION ─────────────────────
+
+window._onHistorySelectAll = function (checkbox) {
+  const checks = document.querySelectorAll('.history-item-check');
+  checks.forEach(c => { c.checked = checkbox.checked; });
+  _updateHistoryDeleteSelectedBtn();
+};
+
+window._onHistorySelectionChange = function () {
+  const checks = document.querySelectorAll('.history-item-check');
+  const selectAll = document.getElementById('historySelectAll');
+  const allChecked = [...checks].every(c => c.checked);
+  const anyChecked = [...checks].some(c => c.checked);
+  if (selectAll) selectAll.checked = allChecked && checks.length > 0;
+  _updateHistoryDeleteSelectedBtn(anyChecked);
+};
+
+function _updateHistoryDeleteSelectedBtn(anyChecked) {
+  const btn = document.getElementById('historyDeleteSelectedBtn');
+  if (!btn) return;
+  const hasSelection = anyChecked !== undefined
+    ? anyChecked
+    : [...document.querySelectorAll('.history-item-check')].some(c => c.checked);
+  btn.disabled = !hasSelection;
+}
+
+window._deleteHistorySelected = function () {
+  const checked = [...document.querySelectorAll('.history-item-check:checked')];
+  if (!checked.length) return;
+
+  const count = checked.length;
+  const label = `${count} selected order${count === 1 ? '' : 's'}`;
+  if (!confirm(`Move ${label} to trash?`)) return;
+
+  checked.forEach(el => {
+    const id = parseInt(el.dataset.id, 10);
+    OrderManager.deleteOrder(id);
+  });
+
+  storage.saveAll(OrderManager.toJSON());
+  UIRenderer.showToast(`${count} order${count === 1 ? '' : 's'} moved to trash`);
+  renderHistoryView();
+};
+
 // ── STATUS MANAGEMENT ─────────────────────────────────────
 
-function cycleOrderStatus(orderId) {
-  const newStatus = OrderManager.cycleStatus(orderId);
+function setOrderStatus(orderId, newStatus) {
+  // Close any open dropdown
+  _closeAllStatusDropdowns();
+
+  const prevStatus = OrderManager.getOrder(orderId)?.status;
+  if (prevStatus === newStatus) return;
+
+  const success = OrderManager.setStatus(orderId, newStatus);
+  if (!success) return;
+
   storage.saveAll(OrderManager.toJSON());
 
   if (currentView === 'ordersListView') {
@@ -471,18 +534,56 @@ function cycleOrderStatus(orderId) {
     if (order) {
       UIRenderer.renderOrderDetail(order, OrderManager.getStatusConfig, SearchManager.formatShort);
     } else {
-      // Order was moved to history (completed)
+      // Order was moved to history (completed) or was completed and moved back
       showOrdersList();
     }
   }
 
-  if (newStatus) {
-    const cfg = OrderManager.getStatusConfig(newStatus);
-    UIRenderer.showToast(`Status updated to ${cfg.label}`, 'success');
-  }
+  const cfg = OrderManager.getStatusConfig(newStatus);
+  UIRenderer.showToast(`Status updated to ${cfg.label}`, 'success');
 }
 
-window._cycleStatus = cycleOrderStatus;
+window._setOrderStatus = setOrderStatus;
+
+// Dropdown toggle
+window._toggleStatusDropdown = function(orderId, event) {
+  event.stopPropagation();
+  const existing = document.querySelector('.status-dropdown.open');
+  if (existing) existing.classList.remove('open');
+
+  const wrap = document.getElementById('statusDropdown_' + orderId);
+  if (!wrap) return;
+
+  if (existing && existing.id === 'statusDropdown_' + orderId) {
+    // Already open, close it
+    wrap.classList.remove('open');
+    return;
+  }
+
+  wrap.classList.add('open');
+};
+
+function _closeAllStatusDropdowns() {
+  document.querySelectorAll('.status-dropdown.open').forEach(d => d.classList.remove('open'));
+}
+
+// Close dropdowns on outside click
+document.addEventListener('click', function(e) {
+  if (!e.target.closest('.status-dropdown-wrap')) {
+    _closeAllStatusDropdowns();
+  }
+});
+
+// Keep legacy alias for any surviving references
+window._cycleStatus = function(orderId) {
+  // Fallback: cycle to next status
+  const order = OrderManager.getOrder(orderId);
+  if (!order) return;
+  const seq = ['pending', 'picking', 'completed'];
+  const idx = seq.indexOf(order.status);
+  const next = seq[(idx + 1) % seq.length];
+  setOrderStatus(orderId, next);
+};
 
 // ── DELETE ORDER ──────────────────────────────────────────
 
