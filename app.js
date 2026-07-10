@@ -20,7 +20,6 @@ const scrollMemory = {
   orderDetailView: 0,
   searchView: 0,
   historyView: 0,
-  trashView: 0,
 };
 
 // State preservation for Home Page
@@ -310,8 +309,6 @@ function goBack() {
     showProductSearch();
   } else if (currentView === 'historyView') {
     showOrdersList();
-  } else if (currentView === 'trashView') {
-    showOrdersList();
   }
 }
 
@@ -326,7 +323,11 @@ function goHome() {
 
 // ── HISTORY VIEW ──────────────────────────────────────────
 
-function showHistoryView() {
+// 'completed' | 'trash' — persists while historyView is active
+let historyActiveTab = 'completed';
+
+function showHistoryView(tab) {
+  historyActiveTab = tab || historyActiveTab || 'completed';
   switchTo('historyView');
   UIRenderer.hidePickingList();
   renderHistoryView();
@@ -336,7 +337,7 @@ window._showHistoryView = showHistoryView;
 
 function renderHistoryView() {
   const orders = OrderManager.getCompletedOrders(historyFilters);
-  UIRenderer.renderHistoryView(orders, OrderManager.getStatusConfig, historyFilters);
+  UIRenderer.renderHistoryView(orders, OrderManager.getStatusConfig, historyFilters, historyActiveTab);
 }
 
 window._onHistoryFilterChange = function () {
@@ -357,34 +358,96 @@ window._onHistoryFilterChange = function () {
   renderHistoryView();
 };
 
-// ── TRASH VIEW ────────────────────────────────────────────
+// Switch between Completed and Trash sub-tabs inside History
+window._switchHistoryTab = function (tab) {
+  historyActiveTab = tab;
+  const completedPanel = document.getElementById('historyCompletedPanel');
+  const trashPanel = document.getElementById('historyTrashPanel');
+  const tabs = document.querySelectorAll('.history-tab');
 
-function showTrashView() {
-  switchTo('trashView');
-  UIRenderer.hidePickingList();
-  renderTrashView();
-}
+  // Update tab active states
+  tabs.forEach(btn => {
+    const isActive = btn.textContent.trim().toLowerCase().includes(tab);
+    btn.classList.toggle('active', isActive);
+  });
 
-window._showTrashView = showTrashView;
+  if (completedPanel) completedPanel.style.display = tab === 'completed' ? '' : 'none';
+  if (trashPanel) trashPanel.style.display = tab === 'trash' ? '' : 'none';
 
-function renderTrashView() {
+  if (tab === 'trash') window._renderTrashPanel();
+};
+
+// ── TRASH PANEL (within History) ──────────────────────────
+
+function renderTrashPanel() {
   const orders = OrderManager.getTrashOrders();
-  UIRenderer.renderTrashView(orders);
+  UIRenderer.renderTrashPanel(orders);
 }
 
+window._renderTrashPanel = renderTrashPanel;
+
+// Restore a single order (existing per-item button)
 window._restoreOrder = function (orderId) {
   OrderManager.restoreOrder(orderId);
   storage.saveAll(OrderManager.toJSON());
   UIRenderer.showToast('Order restored', 'success');
-  renderTrashView();
+  renderTrashPanel();
 };
 
-window._permanentlyDelete = function (orderId) {
+// Single-item permanent delete (per-item Delete button)
+window._permanentlyDeleteSingle = function (orderId) {
   if (!confirm('Permanently delete this order? This cannot be undone.')) return;
   OrderManager.permanentlyDelete(orderId);
   storage.saveAll(OrderManager.toJSON());
   UIRenderer.showToast('Order permanently deleted');
-  renderTrashView();
+  renderTrashPanel();
+};
+
+// Legacy alias kept in case any reference survives
+window._permanentlyDelete = window._permanentlyDeleteSingle;
+
+// ── TRASH BATCH SELECTION ─────────────────────────────────
+
+window._onTrashSelectAll = function (checkbox) {
+  const checks = document.querySelectorAll('.trash-item-check');
+  checks.forEach(c => { c.checked = checkbox.checked; });
+  _updateDeleteSelectedBtn();
+};
+
+window._onTrashSelectionChange = function () {
+  const checks = document.querySelectorAll('.trash-item-check');
+  const selectAll = document.getElementById('trashSelectAll');
+  const allChecked = [...checks].every(c => c.checked);
+  const anyChecked = [...checks].some(c => c.checked);
+  if (selectAll) selectAll.checked = allChecked && checks.length > 0;
+  _updateDeleteSelectedBtn(anyChecked);
+};
+
+function _updateDeleteSelectedBtn(anyChecked) {
+  const btn = document.getElementById('trashDeleteSelectedBtn');
+  if (!btn) return;
+  const hasSelection = anyChecked !== undefined
+    ? anyChecked
+    : [...document.querySelectorAll('.trash-item-check')].some(c => c.checked);
+  btn.disabled = !hasSelection;
+}
+
+window._deleteSelected = function () {
+  const checked = [...document.querySelectorAll('.trash-item-check:checked')];
+  if (!checked.length) return;
+
+  const count = checked.length;
+  const label = `${count} selected order${count === 1 ? '' : 's'}`;
+  if (!confirm(`Permanently delete ${label}?\n\nThis action cannot be undone.`)) return;
+
+  checked.forEach(el => {
+    const id = parseInt(el.dataset.id, 10);
+    OrderManager.permanentlyDelete(id);
+  });
+
+  storage.saveAll(OrderManager.toJSON());
+  UIRenderer.showToast(`${count} order${count === 1 ? '' : 's'} permanently deleted`);
+  renderTrashPanel();
 };
 
 // ── STATUS MANAGEMENT ─────────────────────────────────────

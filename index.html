@@ -481,26 +481,44 @@
 
     .order-actions-right { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
 
-    /* ── HISTORY & TRASH NAV LINKS ────────────────────── */
-    .nav-links {
-      display: flex;
-      gap: 4px;
-      align-items: center;
-    }
+    /* ── STABLE HEADER NAV ────────────────────────────── */
+    .header-actions { display: flex; gap: 8px; align-items: center; }
+    .nav-links { display: flex; gap: 4px; align-items: center; }
     .nav-link {
       padding: 6px 12px;
       border-radius: var(--radius-sm);
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--text-3);
-      cursor: pointer;
-      border: none;
-      background: transparent;
-      font-family: var(--sans);
-      transition: all .15s;
+      font-size: 12px; font-weight: 500;
+      color: var(--text-3); cursor: pointer;
+      border: none; background: transparent;
+      font-family: var(--sans); transition: all .15s; white-space: nowrap;
     }
     .nav-link:hover { color: var(--text); background: var(--bg); }
     .nav-link.active { color: var(--blue); background: var(--blue-lt); }
+    .nav-divider { width: 1px; height: 20px; background: var(--border-md); margin: 0 2px; }
+
+    /* History sub-tabs (Completed / Trash) */
+    .history-tabs {
+      display: flex; gap: 4px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border); padding-bottom: 8px;
+    }
+    .history-tab {
+      padding: 5px 14px; border-radius: var(--radius-sm);
+      font-size: 12px; font-weight: 500;
+      cursor: pointer; border: none; background: transparent;
+      color: var(--text-3); font-family: var(--sans); transition: all .15s;
+    }
+    .history-tab:hover { color: var(--text); background: var(--bg); }
+    .history-tab.active { color: var(--blue); background: var(--blue-lt); }
+
+    /* Batch trash toolbar */
+    .trash-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    .trash-select-all {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 13px; color: var(--text-2); cursor: pointer; user-select: none;
+    }
+    .trash-select-all input[type="checkbox"],
+    .trash-item-check { width: 15px; height: 15px; cursor: pointer; accent-color: var(--blue); flex-shrink: 0; }
 
     @media (max-width: 560px) {
       .logo-name { font-size: 13px; }
@@ -511,6 +529,7 @@
       .qty-stepper .qty-btn { min-width: 36px; min-height: 36px; }
       .qty-stepper.sm .qty-btn { min-width: 30px; min-height: 30px; }
       .nav-links { display: none; }
+      .nav-divider { display: none; }
     }
   </style>
 </head>
@@ -530,22 +549,16 @@
       </div>
     </div>
     <div class="header-actions">
-      <nav class="nav-links" id="navLinks">
+      <!-- Nav links: always visible, only active state changes -->
+      <nav class="nav-links" aria-label="Main navigation">
         <button class="nav-link" id="navOrders" onclick="showOrdersList()">Orders</button>
         <button class="nav-link" id="navHistory" onclick="showHistoryView()">History</button>
-        <button class="nav-link" id="navTrash" onclick="showTrashView()">Trash</button>
       </nav>
-      <button class="btn-header secondary" id="backBtn" onclick="goBack()" style="display:none">
-        <i class="ti ti-arrow-left" aria-hidden="true"></i>
-        <span>Back</span>
-      </button>
-      <button class="btn-header secondary" id="backToHomeBtn" onclick="goHome()" style="display:none">
+      <div class="nav-divider" aria-hidden="true"></div>
+      <!-- Back to Home: always visible -->
+      <button class="btn-header secondary" id="backToHomeBtn" onclick="goHome()">
         <i class="ti ti-home" aria-hidden="true"></i>
         <span>Back to Home</span>
-      </button>
-      <button class="btn-header primary" id="newOrderBtn" onclick="openNewOrder()">
-        <i class="ti ti-plus" aria-hidden="true"></i>
-        <span>New Order</span>
       </button>
     </div>
   </header>
@@ -603,10 +616,7 @@
        ═══════════════════════════════════════════════════ -->
   <div id="historyView" style="display:none"></div>
 
-  <!-- ═══════════════════════════════════════════════════
-       VIEW 6: TRASH BIN
-       ═══════════════════════════════════════════════════ -->
-  <div id="trashView" style="display:none"></div>
+  <!-- Trash is now a sub-section inside historyView — no separate view needed -->
 
   <!-- ═══════════════════════════════════════════════════
        PICKING LIST PANEL

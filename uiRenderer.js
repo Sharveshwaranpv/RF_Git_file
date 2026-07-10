@@ -18,8 +18,18 @@ const UIRenderer = (function () {
 
   // ── VIEW SWITCHING ────────────────────────────────────────
 
+  // Maps each view to which nav button (if any) should be highlighted.
+  // trashView is not a standalone view anymore — it's inside historyView.
+  const NAV_ACTIVE_MAP = {
+    productSearchView: null,
+    ordersListView:    'navOrders',
+    orderDetailView:   'navOrders',
+    searchView:        'navOrders',
+    historyView:       'navHistory',
+  };
+
   function showView(viewName) {
-    const views = ['productSearchView', 'ordersListView', 'orderDetailView', 'searchView', 'historyView', 'trashView'];
+    const views = ['productSearchView', 'ordersListView', 'orderDetailView', 'searchView', 'historyView'];
     views.forEach(v => {
       const el = document.getElementById(v);
       if (el) el.style.display = 'none';
@@ -27,24 +37,13 @@ const UIRenderer = (function () {
     const target = document.getElementById(viewName);
     if (target) target.style.display = 'block';
 
-    // Header buttons
-    const backBtn = document.getElementById('backBtn');
-    const backToHomeBtn = document.getElementById('backToHomeBtn');
-    const newOrderBtn = document.getElementById('newOrderBtn');
-
-    if (viewName === 'productSearchView') {
-      if (backBtn) backBtn.style.display = 'none';
-      if (backToHomeBtn) backToHomeBtn.style.display = 'none';
-      if (newOrderBtn) newOrderBtn.style.display = 'flex';
-    } else if (viewName === 'ordersListView') {
-      if (backBtn) backBtn.style.display = 'none';
-      if (backToHomeBtn) backToHomeBtn.style.display = 'flex';
-      if (newOrderBtn) newOrderBtn.style.display = 'none';
-    } else {
-      if (backBtn) backBtn.style.display = 'flex';
-      if (backToHomeBtn) backToHomeBtn.style.display = 'none';
-      if (newOrderBtn) newOrderBtn.style.display = 'none';
-    }
+    // Update nav active state — header layout never shifts
+    const navIds = ['navOrders', 'navHistory'];
+    const activeId = NAV_ACTIVE_MAP[viewName] || null;
+    navIds.forEach(id => {
+      const btn = document.getElementById(id);
+      if (btn) btn.classList.toggle('active', id === activeId);
+    });
   }
 
   // ── CATEGORY PILLS ────────────────────────────────────────
@@ -317,10 +316,13 @@ const UIRenderer = (function () {
   }
 
   // ── HISTORY VIEW ──────────────────────────────────────────
+  // activeTab: 'completed' | 'trash'
 
-  function renderHistoryView(orders, statusConfigFn, filters) {
+  function renderHistoryView(orders, statusConfigFn, filters, activeTab) {
     const container = document.getElementById('historyView');
     if (!container) return;
+
+    const tab = activeTab || 'completed';
 
     const dateOptions = [
       { value: 'all', label: 'All Time' },
@@ -351,22 +353,22 @@ const UIRenderer = (function () {
       </div>
     ` : '';
 
-    let listHtml;
+    // ── Completed orders tab content ──
+    let completedHtml;
     if (!orders.length) {
-      listHtml = `
+      completedHtml = `
         <div class="empty">
           <i class="ti ti-history-off" aria-hidden="true"></i>
           <p>No completed orders found.</p>
           <small>Completed orders will appear here automatically.</small>
         </div>`;
     } else {
-      listHtml = orders.map(o => {
+      completedHtml = orders.map(o => {
         const cfg = statusConfigFn(o.status);
         const dateStr = new Date(o.completedAt || o.createdAt).toLocaleDateString('en-IN', {
           day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
         });
         const displayName = o.customerName || 'Walk-in';
-
         return `
           <div class="order-card" onclick="window._openOrder(${o.id})" role="button" tabindex="0"
             onkeydown="if(event.key==='Enter')window._openOrder(${o.id})">
@@ -386,29 +388,45 @@ const UIRenderer = (function () {
         <div class="pick-panel-header" style="justify-content:space-between">
           <div style="display:flex;align-items:center;gap:8px">
             <i class="ti ti-history" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
-            Completed History
+            History
           </div>
-          <button class="btn-ghost" onclick="window._showOrdersList()" style="margin-left:0">
-            <i class="ti ti-arrow-left" aria-hidden="true"></i> Back
+        </div>
+
+        <!-- Sub-tabs: Completed / Trash -->
+        <div class="history-tabs">
+          <button class="history-tab${tab === 'completed' ? ' active' : ''}" onclick="window._switchHistoryTab('completed')">
+            <i class="ti ti-checks" aria-hidden="true"></i> Completed
+          </button>
+          <button class="history-tab${tab === 'trash' ? ' active' : ''}" onclick="window._switchHistoryTab('trash')">
+            <i class="ti ti-trash" aria-hidden="true"></i> Trash
           </button>
         </div>
-        <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-          <div class="search-wrap" style="flex:1;min-width:200px">
-            <i class="ti ti-search search-icon" aria-hidden="true"></i>
-            <input class="search-input" id="historySearchInput" type="text" placeholder="Search by name, ref, phone, product..." value="${filters.query || ''}" autocomplete="off" />
+
+        <!-- Completed tab panel -->
+        <div id="historyCompletedPanel" style="${tab === 'completed' ? '' : 'display:none'}">
+          <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+            <div class="search-wrap" style="flex:1;min-width:200px">
+              <i class="ti ti-search search-icon" aria-hidden="true"></i>
+              <input class="search-input" id="historySearchInput" type="text" placeholder="Search by name, ref, phone, product..." value="${filters.query || ''}" autocomplete="off" />
+            </div>
+            <select class="form-input" id="historyDateFilter" style="width:140px">
+              ${dateSelectHtml}
+            </select>
+            <select class="form-input" id="historySortFilter" style="width:140px">
+              ${sortSelectHtml}
+            </select>
           </div>
-          <select class="form-input" id="historyDateFilter" style="width:140px">
-            ${dateSelectHtml}
-          </select>
-          <select class="form-input" id="historySortFilter" style="width:140px">
-            ${sortSelectHtml}
-          </select>
+          ${customDateHtml}
+          <div id="historyList">${completedHtml}</div>
         </div>
-        ${customDateHtml}
-        <div id="historyList" style="margin-top:12px">${listHtml}</div>
+
+        <!-- Trash tab panel -->
+        <div id="historyTrashPanel" style="${tab === 'trash' ? '' : 'display:none'}">
+          <div id="trashPanelContent"></div>
+        </div>
       </div>`;
 
-    // Attach event listeners
+    // Attach completed filter listeners
     setTimeout(() => {
       const searchInput = document.getElementById('historySearchInput');
       const dateFilter = document.getElementById('historyDateFilter');
@@ -421,62 +439,67 @@ const UIRenderer = (function () {
       if (sortFilter) sortFilter.addEventListener('change', window._onHistoryFilterChange);
       if (dateFrom) dateFrom.addEventListener('change', window._onHistoryFilterChange);
       if (dateTo) dateTo.addEventListener('change', window._onHistoryFilterChange);
+
+      // If trash tab is active, render it immediately
+      if (tab === 'trash') window._renderTrashPanel();
     }, 0);
   }
 
-  // ── TRASH VIEW ────────────────────────────────────────────
+  // ── TRASH PANEL (inside History) ──────────────────────────
 
-  function renderTrashView(orders) {
-    const container = document.getElementById('trashView');
+  function renderTrashPanel(orders) {
+    const container = document.getElementById('trashPanelContent');
     if (!container) return;
 
-    let listHtml;
     if (!orders.length) {
-      listHtml = `
+      container.innerHTML = `
         <div class="empty">
           <i class="ti ti-trash-off" aria-hidden="true"></i>
           <p>Trash is empty.</p>
           <small>Deleted orders appear here for 3 days before auto-removal.</small>
         </div>`;
-    } else {
-      listHtml = orders.map(o => {
-        const deletedStr = new Date(o.deletedAt).toLocaleDateString('en-IN', {
-          day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
-        });
-        const displayName = o.customerName || 'Walk-in';
-        const daysLeft = Math.max(0, 3 - Math.floor((Date.now() - new Date(o.deletedAt).getTime()) / (24 * 60 * 60 * 1000)));
-
-        return `
-          <div class="order-card" style="opacity:0.85">
-            <div class="order-card-main">
-              <div class="order-card-name">${displayName}</div>
-              <div class="order-card-sub">Ref: ${o.ref} · ${o.items.length} product(s) · Deleted: ${deletedStr} · Expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}</div>
-            </div>
-            <div style="display:flex;gap:6px;flex-shrink:0">
-              <button class="btn-secondary" style="padding:5px 12px;font-size:12px" onclick="event.stopPropagation();window._restoreOrder(${o.id})">
-                <i class="ti ti-arrow-back-up" aria-hidden="true"></i> Restore
-              </button>
-              <button class="btn-ghost" style="padding:5px 12px;font-size:12px" onclick="event.stopPropagation();window._permanentlyDelete(${o.id})">
-                <i class="ti ti-trash-x" aria-hidden="true"></i> Delete
-              </button>
-            </div>
-          </div>`;
-      }).join('');
+      return;
     }
 
-    container.innerHTML = `
-      <div class="pick-panel pick-compact">
-        <div class="pick-panel-header" style="justify-content:space-between">
-          <div style="display:flex;align-items:center;gap:8px">
-            <i class="ti ti-trash" aria-hidden="true" style="font-size:18px;color:var(--danger)"></i>
-            Trash Bin
+    const listHtml = orders.map(o => {
+      const deletedStr = new Date(o.deletedAt).toLocaleDateString('en-IN', {
+        day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+      });
+      const displayName = o.customerName || 'Walk-in';
+      const daysLeft = Math.max(0, 3 - Math.floor((Date.now() - new Date(o.deletedAt).getTime()) / (24 * 60 * 60 * 1000)));
+
+      return `
+        <div class="order-card" style="opacity:0.85;align-items:center">
+          <input type="checkbox" class="trash-item-check" data-id="${o.id}"
+            onclick="event.stopPropagation();window._onTrashSelectionChange()" />
+          <div class="order-card-main">
+            <div class="order-card-name">${displayName}</div>
+            <div class="order-card-sub">Ref: ${o.ref} · ${o.items.length} product(s) · Deleted: ${deletedStr} · Expires in ${daysLeft} day${daysLeft === 1 ? '' : 's'}</div>
           </div>
-          <button class="btn-ghost" onclick="window._showOrdersList()" style="margin-left:0">
-            <i class="ti ti-arrow-left" aria-hidden="true"></i> Back
-          </button>
-        </div>
-        <div id="trashList" style="margin-top:12px">${listHtml}</div>
-      </div>`;
+          <div style="display:flex;gap:6px;flex-shrink:0">
+            <button class="btn-secondary" style="padding:5px 12px;font-size:12px" onclick="event.stopPropagation();window._restoreOrder(${o.id})">
+              <i class="ti ti-arrow-back-up" aria-hidden="true"></i> Restore
+            </button>
+            <button class="btn-ghost" style="padding:5px 12px;font-size:12px" onclick="event.stopPropagation();window._permanentlyDeleteSingle(${o.id})">
+              <i class="ti ti-trash-x" aria-hidden="true"></i> Delete
+            </button>
+          </div>
+        </div>`;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="trash-toolbar">
+        <label class="trash-select-all">
+          <input type="checkbox" id="trashSelectAll" onclick="window._onTrashSelectAll(this)" />
+          Select All
+        </label>
+        <button class="btn-ghost" id="trashDeleteSelectedBtn" disabled
+          style="padding:5px 14px;font-size:12px;margin-left:auto;color:var(--danger);border-color:#FCA5A5"
+          onclick="window._deleteSelected()">
+          <i class="ti ti-trash-x" aria-hidden="true"></i> Delete Selected
+        </button>
+      </div>
+      <div id="trashList">${listHtml}</div>`;
   }
 
   // ── QTY STEPPER ───────────────────────────────────────────
@@ -630,7 +653,7 @@ const UIRenderer = (function () {
     renderOrderDetail,
     renderSearchView,
     renderHistoryView,
-    renderTrashView,
+    renderTrashPanel,
     renderQtyStepper,
     openProductModal,
     closeModal,
