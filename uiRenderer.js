@@ -280,7 +280,7 @@ const UIRenderer = (function () {
             ${displayName} <span style="font-family:var(--mono);font-size:12px;color:var(--text-3);margin-left:4px">Ref: ${order.ref}</span>
           </div>
           <div style="display:flex;gap:8px;flex-shrink:0">
-            <button class="btn-header secondary" onclick="window._openNewOrderFromDetail()" style="padding:5px 12px;font-size:12px">
+            <button class="btn-header primary" onclick="window._openNewOrderFromDetail()" style="padding:5px 12px;font-size:12px">
               <i class="ti ti-plus" aria-hidden="true"></i> New Order
             </button>
             <button class="btn-ghost" onclick="window._deleteOrder(${order.id})" style="margin-left:0">

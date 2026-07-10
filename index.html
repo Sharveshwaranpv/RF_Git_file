@@ -72,6 +72,11 @@
       background: #1c2b3a;
       display: flex; align-items: center; justify-content: center;
       color: #fff; font-size: 20px; flex-shrink: 0;
+      transition: transform .25s cubic-bezier(.34,1.56,.64,1), box-shadow .25s ease;
+    }
+    .logo:hover .logo-icon {
+      transform: scale(1.15);
+      box-shadow: 0 0 20px rgba(37,99,235,.35), 0 0 40px rgba(37,99,235,.15);
     }
     .logo-name { font-size: 15px; font-weight: 600; }
     .logo-sub  { font-size: 11px; color: var(--text-3); margin-top: 1px; }
@@ -259,7 +264,7 @@
     .loc-badge {
       font-family: var(--mono);
       font-size: 12px; font-weight: 500;
-      background: #1c2b3a; color: #7dd3fc;
+      background: #E8E8E5; color: var(--text);
       border-radius: 5px;
       padding: 5px 11px;
       white-space: nowrap; letter-spacing: .08em;
@@ -306,15 +311,15 @@
     .close-btn:hover { color: var(--text); background: var(--bg); }
 
     .loc-card {
-      background: #0f172a; border-radius: var(--radius-sm);
+      background: var(--bg); border: 1px solid var(--border-md); border-radius: var(--radius-sm);
       padding: 14px 18px; margin-bottom: 16px;
     }
     .loc-card-label { font-size: 10px; font-weight: 600; text-transform: uppercase;
-      letter-spacing: .09em; color: #64748b; margin-bottom: 6px; }
-    .loc-card-rack { font-family: var(--mono); font-size: 24px; font-weight: 500; color: #7dd3fc; }
-    .loc-card-detail { font-family: var(--mono); font-size: 13px; color: #475569; margin-top: 3px; }
+      letter-spacing: .09em; color: var(--text-3); margin-bottom: 6px; }
+    .loc-card-rack { font-family: var(--mono); font-size: 24px; font-weight: 500; color: var(--text); }
+    .loc-card-detail { font-family: var(--mono); font-size: 13px; color: var(--text-2); margin-top: 3px; }
 
-    .qty-row { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+    .qty-row { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
     .qty-label { font-size: 13px; color: var(--text-2); }
 
     .btn-add-full {
@@ -568,35 +573,36 @@
       flex-shrink: 0;
     }
 
-    /* ── Optimized Qty Stepper ───────────────────────────── */
+    /* ── Compact Qty Stepper ───────────────────────────── */
     .qty-stepper {
       display: inline-flex;
       align-items: center;
-      border: 1px solid var(--border-md);
-      border-radius: var(--radius-sm);
-      overflow: hidden;
-      background: var(--bg);
+      gap: 0; border: none; background: transparent;
     }
     .qty-stepper .qty-btn {
       width: 40px; height: 40px;
       display: flex; align-items: center; justify-content: center;
-      background: var(--surface); border: none; cursor: pointer;
+      background: var(--surface); cursor: pointer;
       font-size: 17px; font-weight: 600; color: var(--text-2);
       font-family: var(--sans); line-height: 1;
-      transition: background .15s, color .15s;
-      touch-action: manipulation;
-      flex-shrink: 0;
-      padding: 0;
+      transition: background .15s, color .15s, border-color .15s;
+      touch-action: manipulation; flex-shrink: 0; padding: 0;
+      border: 1px solid var(--border-md);
+      border-radius: var(--radius-sm);
     }
-    .qty-stepper .qty-btn:hover { background: var(--blue-lt); color: var(--blue); }
-    .qty-stepper .qty-btn:active { background: var(--blue); color: #fff; }
+    .qty-stepper .qty-btn:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+    .qty-stepper .qty-btn:last-child  { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+    .qty-stepper .qty-btn:hover { background: var(--blue-lt); color: var(--blue); border-color: var(--blue); }
+    .qty-stepper .qty-btn:active { background: var(--blue); color: #fff; border-color: var(--blue); }
     .qty-stepper .qty-value {
-      min-width: 40px; text-align: center;
-      font-size: 14px; font-weight: 600; color: var(--text);
-      padding: 0 2px; user-select: none;
-      border-left: 1px solid var(--border-md);
-      border-right: 1px solid var(--border-md);
+      min-width: 56px; max-width: 72px; width: auto;
       height: 40px;
+      border-top: 1px solid var(--border-md);
+      border-bottom: 1px solid var(--border-md);
+      border-left: none; border-right: none; border-radius: 0;
+      background: var(--surface);
+      font-size: 15px; font-weight: 600; color: var(--text);
+      text-align: center; padding: 0 4px;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -609,17 +615,23 @@
       text-align: center;
       height: 100%;
       padding: 0;
+      font-size: 15px; font-weight: 600; color: var(--text);
     }
     .qty-stepper input.qty-input::-webkit-outer-spin-button,
     .qty-stepper input.qty-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-    .qty-stepper input.qty-input:focus { background: var(--blue-lt); color: var(--blue); border-radius: 0; }
+    .qty-stepper input.qty-input:focus { background: var(--blue-lt); color: var(--blue); }
 
     .qty-stepper.sm .qty-btn { width: 32px; height: 32px; font-size: 14px; }
-    .qty-stepper.sm .qty-value { min-width: 32px; font-size: 13px; height: 32px; }
-    .qty-stepper.lg .qty-btn { width: 44px; height: 44px; font-size: 19px; }
-    .qty-stepper.lg .qty-value { min-width: 48px; font-size: 16px; height: 44px; }
+    .qty-stepper.sm .qty-btn:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+    .qty-stepper.sm .qty-btn:last-child  { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+    .qty-stepper.sm .qty-value { min-width: 44px; max-width: 56px; height: 32px; font-size: 13px; }
 
-    @media (max-width: 560px) {
+    .qty-stepper.lg .qty-btn { width: 44px; height: 44px; font-size: 19px; }
+    .qty-stepper.lg .qty-btn:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+    .qty-stepper.lg .qty-btn:last-child  { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+    .qty-stepper.lg .qty-value { min-width: 64px; max-width: 80px; height: 44px; font-size: 16px; }
+
+@media (max-width: 560px) {
       .logo-name { font-size: 13px; }
       .btn-header span { display: none; }
       .pick-table th:nth-child(2), .pick-table td:nth-child(2) { display: none; }
@@ -654,10 +666,10 @@
         <button class="nav-link" id="navHistory" onclick="showHistoryView()">History</button>
       </nav>
       <div class="nav-divider" aria-hidden="true"></div>
-      <!-- Back to Home: always visible -->
-      <button class="btn-header secondary" id="backToHomeBtn" onclick="goHome()">
-        <i class="ti ti-home" aria-hidden="true"></i>
-        <span>Back to Home</span>
+      <!-- Back button: one step back navigation -->
+      <button class="btn-header secondary" id="backBtn" onclick="window._goBack()" title="Go back one step">
+        <i class="ti ti-arrow-left" aria-hidden="true"></i>
+        <span>Back</span>
       </button>
     </div>
   </header>

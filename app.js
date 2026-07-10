@@ -330,6 +330,8 @@ function goBack() {
   }
 }
 
+window._goBack = goBack;
+
 // ── HOME NAVIGATION ─────────────────────────────────────
 
 function goHome() {
