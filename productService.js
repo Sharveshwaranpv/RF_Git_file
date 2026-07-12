@@ -67,9 +67,9 @@ const ProductService = (function () {
       _rawId: raw.id,
       _cat: raw.cat,
       _subCat: raw.subCat || null,
-      _rack: raw.rack || null,
-      _row: raw.row || null,
-      _col: raw.col || null,
+      _rack: raw.rack || _getTempRack(raw.id),
+      _row: raw.row || _getTempRow(raw.id),
+      _col: raw.col || _getTempCol(raw.id),
       _displayName: displayName,
       _variantAttributes: _extractAttributes(raw),
     };
@@ -116,6 +116,30 @@ const ProductService = (function () {
       zone: null,
       metadata: hasRow ? { rows: 5, columns: 5 } : {}
     });
+  }
+
+  // ── TEMPORARY RACK LOCATIONS (development only) ────────────
+  // Generates deterministic, realistic rack locations for products
+  // that don't have real locations assigned yet.
+  // TODO: Remove or disable when real rack data is available.
+
+  const TEMP_RACKS = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const TEMP_ROWS  = [1, 2, 3, 4, 5];
+  const TEMP_COLS  = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+  function _getTempRack(productId) {
+    const idx = (productId * 7 + 3) % TEMP_RACKS.length;
+    return 'Rack ' + TEMP_RACKS[idx];
+  }
+
+  function _getTempRow(productId) {
+    const idx = (productId * 13 + 5) % TEMP_ROWS.length;
+    return TEMP_ROWS[idx];
+  }
+
+  function _getTempCol(productId) {
+    const idx = (productId * 11 + 2) % TEMP_COLS.length;
+    return TEMP_COLS[idx];
   }
 
   // ── HEURISTIC HELPERS (temporary, for database.js bridge) ──

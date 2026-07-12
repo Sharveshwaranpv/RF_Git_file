@@ -1,7 +1,7 @@
 // ============================================================
-//  APP.JS  —  Application Orchestrator (Phase 2.0)
-//  Added: Reference Numbers, Completed History, Trash Bin,
-//         Order Lifecycle, History Filters, Navigation
+//  APP.JS  —  Application Orchestrator (Phase 2.1)
+//  Added: Sidebar navigation, fixed "All" category behavior,
+//         temporary rack locations, mobile responsive sidebar.
 // ============================================================
 
 // ── STATE ─────────────────────────────────────────────────
@@ -40,6 +40,53 @@ let pendingCustomerDetailsAction = null; // 'pickingList' | 'pdf' | null
 // Walk-in anonymous customer counter (roman numerals, resets daily)
 let walkInCounter = { date: '', count: 0 };
 
+// ── SIDEBAR ───────────────────────────────────────────────
+
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  const backdrop = document.getElementById('sidebarBackdrop');
+  if (sidebar) sidebar.classList.toggle('open');
+  if (backdrop) backdrop.classList.toggle('open');
+}
+
+function closeSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  const backdrop = document.getElementById('sidebarBackdrop');
+  if (sidebar) sidebar.classList.remove('open');
+  if (backdrop) backdrop.classList.remove('open');
+}
+
+function updateSidebarActiveState() {
+  // Update navigation items
+  const navOrders = document.getElementById('sidebarNavOrders');
+  const navProducts = document.getElementById('sidebarNavProducts');
+
+  if (navOrders) {
+    const isOrdersView = currentView === 'ordersListView' || currentView === 'orderDetailView' || currentView === 'searchView';
+    navOrders.classList.toggle('active', isOrdersView);
+  }
+  if (navProducts) {
+    navProducts.classList.toggle('active', currentView === 'productSearchView');
+  }
+
+  // Update category items
+  renderSidebarCategories();
+}
+
+function renderSidebarCategories() {
+  const container = document.getElementById('sidebarCategories');
+  if (!container) return;
+
+  const cats = SearchManager.getCategories();
+  const isProductView = currentView === 'productSearchView';
+
+  container.innerHTML = cats.map(c => {
+    const isActive = isProductView && c === productSearchCategory;
+    return `<button class="sidebar-item${isActive ? ' active' : ''}" onclick="window._setProductCategory('${c}')">${c}</button>`;
+  }).join('');
+}
+
+
 // ── BOOT ──────────────────────────────────────────────────
 
 function initServices() {
@@ -57,6 +104,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (e.key === 'Escape') {
       UIRenderer.closeModal();
       UIRenderer.closeNewOrderModal();
+      // Also close mobile sidebar on Escape
+      closeSidebar();
     }
     // Enter on the product modal (but NOT when focus is on the qty input —
     // that input handles Enter itself to avoid double-firing).
@@ -80,7 +129,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   showProductSearch();
-  console.log('[RackFinder] Phase 2.0 initialized. Active orders:', OrderManager.getAllOrders().length,
+  console.log('[RackFinder] Phase 2.1 initialized. Active orders:', OrderManager.getAllOrders().length,
     'History:', OrderManager.getCompletedOrders().length,
     'Trash:', OrderManager.getTrashOrders().length);
 });
@@ -95,6 +144,7 @@ function switchTo(viewName) {
   saveScroll();
   currentView = viewName;
   UIRenderer.showView(viewName);
+  updateSidebarActiveState();
   window.scrollTo({ top: scrollMemory[viewName], behavior: 'instant' });
 }
 
@@ -112,9 +162,6 @@ window.addEventListener('scroll', () => {
 function showProductSearch() {
   switchTo('productSearchView');
   UIRenderer.hidePickingList();
-
-  const cats = SearchManager.getDisplayCategories();
-  UIRenderer.renderCategoryPills('productCatPills', cats, productSearchCategory, 'window._setProductCategory');
 
   const input = document.getElementById('productSearchInput');
   if (input) {
@@ -141,29 +188,91 @@ function onProductSearchInput() {
 }
 
 window._setProductCategory = function (cat) {
-  if (SearchManager.isCustomerOrders(cat)) {
-    productSearchCategory = cat;
-    showOrdersList();
-    return;
-  }
-
   productSearchCategory = cat;
   SearchManager.setCategory(cat);
   showProductSearch();
+  // On mobile, close sidebar after selection
+  if (window.innerWidth <= 768) closeSidebar();
 };
 
 function renderProductSearchResults() {
-  const shouldShow = productSearchQuery.trim().length > 0 || productSearchCategory !== 'All';
   const resultsEl = document.getElementById('productSearchResults');
-
-  if (!shouldShow) {
-    if (resultsEl) resultsEl.innerHTML = '';
-    return;
-  }
+  if (!resultsEl) return;
 
   SearchManager.setCategory(productSearchCategory);
-  const results = SearchManager.search(productSearchQuery);
+  let results = SearchManager.search(productSearchQuery);
+
+  // If "All" is selected and no search query, sort by priority
+  if (productSearchCategory === 'All' && !productSearchQuery.trim()) {
+    results = sortProductsByPriority(results);
+  }
+
   UIRenderer.renderSearchResults('productSearchResults', results, SearchManager.formatShort, 'window._selectProductForQuickView');
+}
+
+// Sort products by priority: recently ordered first, then by category popularity
+function sortProductsByPriority(products) {
+  // Get all order items to determine product popularity
+  const allOrders = OrderManager.getAllOrders();
+  const completedOrders = OrderManager.getCompletedOrders();
+  const allItems = [...allOrders, ...completedOrders].flatMap(o => o.items || []);
+
+  // Build a map of productId -> last ordered timestamp and total order count
+  const productStats = {};
+  allItems.forEach(item => {
+    if (!productStats[item.productId]) {
+      productStats[item.productId] = { count: 0, lastOrdered: 0 };
+    }
+    productStats[item.productId].count += item.qty || 1;
+  });
+
+  // Also track from completed orders for last ordered time
+  [...completedOrders].forEach(o => {
+    (o.items || []).forEach(item => {
+      if (productStats[item.productId]) {
+        const orderTime = new Date(o.completedAt || o.createdAt).getTime();
+        if (orderTime > productStats[item.productId].lastOrdered) {
+          productStats[item.productId].lastOrdered = orderTime;
+        }
+      }
+    });
+  });
+
+  // Category priority for high-demand products (common hardware store categories)
+  const categoryPriority = {
+    'Hardware': 1,
+    'Paint': 2,
+    'Electrical': 3,
+    'Plumbing': 4,
+    'Fasteners': 5,
+    'Tools': 6,
+    'Chemicals': 7,
+    'Accessories': 8,
+    'Materials': 9
+  };
+
+  return [...products].sort((a, b) => {
+    const statsA = productStats[a.id];
+    const statsB = productStats[b.id];
+
+    // 1. Recently ordered first
+    if (statsA && statsB) {
+      if (statsB.lastOrdered !== statsA.lastOrdered) {
+        return statsB.lastOrdered - statsA.lastOrdered;
+      }
+      return statsB.count - statsA.count;
+    }
+    if (statsA && !statsB) return -1;
+    if (!statsA && statsB) return 1;
+
+    // 2. Fall back to category priority
+    const priA = categoryPriority[a.cat] || 99;
+    const priB = categoryPriority[b.cat] || 99;
+    if (priA !== priB) return priA - priB;
+
+    // 3. Finally sort by name
+    return (a.name || '').localeCompare(b.name || '');
+  });
 }
 
 function selectProductForQuickView(productId) {
