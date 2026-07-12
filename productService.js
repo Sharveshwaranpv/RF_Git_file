@@ -48,7 +48,7 @@ const ProductService = (function () {
 
       // New explicit fields from the new schema
       variantType: raw.variantType || null,
-      size: raw.size || null,
+      size: null, // Removed separate size field
       thicknessGrade: raw.thicknessGrade || null,
       unitType: raw.unitType || null,
       sellingUnit: raw.sellingUnit || null,
@@ -282,27 +282,105 @@ const ProductService = (function () {
     return Array.from(_productCache.values());
   }
 
-  function searchProducts(query, categoryId) {
+  function searchProducts(query, categoryId, subcategoryId) {
     _ensureCache();
     const q = (query || '').trim().toLowerCase();
 
     let results = getAllProducts();
 
-    if (categoryId && categoryId !== 'All') {
-      results = results.filter(p => p.categoryId === _slugify(categoryId) || p._cat === categoryId);
+    // Only filter by category/subcategory if search query is empty
+    if (!q) {
+      if (categoryId && categoryId !== 'All') {
+        results = results.filter(p => p.categoryId === _slugify(categoryId) || p._cat === categoryId);
+      }
+
+      if (categoryId === 'Paint' && subcategoryId && subcategoryId !== 'All') {
+        const sub = subcategoryId.toLowerCase();
+        results = results.filter(p => {
+          const nameLower = p.name.toLowerCase();
+          const variantLower = (p.variantType || '').toLowerCase();
+          const subCatLower = (p._subCat || '').toLowerCase();
+          const keywords = (p.keywords || []).map(k => k.toLowerCase());
+          
+          return nameLower.includes(sub) || 
+                 variantLower.includes(sub) || 
+                 subCatLower.includes(sub) || 
+                 keywords.some(k => k.includes(sub));
+        });
+      }
     }
 
-    if (q) {
-      results = results.filter(p => {
-        const haystack = [
-          p.name,
-          p._displayName,
-          p._cat,
-          ...(p.keywords || []),
-          p.brandId || ''
-        ].join(' ').toLowerCase();
-        return haystack.includes(q) || p.keywords.some(k => k.includes(q));
+    if (q && q.length >= 2) {
+      const scored = results.map(p => {
+        const nameLower = p.name.toLowerCase();
+        const displayNameLower = (p._displayName || '').toLowerCase();
+        const variantLower = (p.variantType || '').toLowerCase();
+        let score = 0;
+
+        // 1. Exact match on name or variantType
+        if (nameLower === q || displayNameLower === q || variantLower === q) {
+          score = 100;
+        } 
+        // 2. Starts-with match on name
+        else if (nameLower.startsWith(q) || displayNameLower.startsWith(q)) {
+          score = 80;
+        } 
+        // 3. Starts-with match on variantType
+        else if (variantLower.startsWith(q)) {
+          score = 70;
+        }
+        else {
+          // 4. Word-level starts-with match
+          const words = nameLower.split(/[\s\-()]+/);
+          const displayWords = displayNameLower.split(/[\s\-()]+/);
+          const variantWords = variantLower.split(/[\s\-()]+/);
+          if (words.some(w => w.startsWith(q)) || displayWords.some(w => w.startsWith(q)) || variantWords.some(w => w.startsWith(q))) {
+            score = 60;
+          } 
+          // 5. Substring match on name or variantType
+          else if (nameLower.includes(q) || displayNameLower.includes(q) || variantLower.includes(q)) {
+            score = 40;
+          }
+        }
+
+        // If no score yet, check keywords
+        if (score === 0) {
+          const keywords = p.keywords || [];
+          if (keywords.some(k => k.toLowerCase() === q)) {
+            score = 30;
+          } else if (keywords.some(k => k.toLowerCase().startsWith(q))) {
+            score = 25;
+          } else if (keywords.some(k => k.toLowerCase().includes(q))) {
+            score = 15;
+          }
+        }
+
+        // If no score yet, check brand / categories
+        if (score === 0) {
+          const brand = (p.brandName || '').toLowerCase();
+          const cat = (p._cat || '').toLowerCase();
+          const subCat = (p._subCat || '').toLowerCase();
+          if (brand.startsWith(q) || cat.startsWith(q) || subCat.startsWith(q)) {
+            score = 10;
+          } else if (brand.includes(q) || cat.includes(q) || subCat.includes(q)) {
+            score = 5;
+          }
+        }
+
+        return { product: p, score };
+      }).filter(item => item.score > 0);
+
+      // Sort by score desc, then by name using natural sorting (ascending size/value)
+      scored.sort((a, b) => {
+        if (b.score !== a.score) {
+          return b.score - a.score;
+        }
+        return a.product.name.localeCompare(b.product.name, undefined, { numeric: true, sensitivity: 'base' });
       });
+
+      results = scored.map(item => item.product);
+    } else {
+      results.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
     }
 
     return results;
@@ -317,7 +395,7 @@ const ProductService = (function () {
 
   function getCategoryNames() {
     _ensureCache();
-    return ['All', ...Array.from(_categoryCache.values()).map(c => c.name).sort()];
+    return Array.from(_categoryCache.values()).map(c => c.name).sort();
   }
 
   function getCategoryById(id) {
@@ -444,7 +522,7 @@ const ProductService = (function () {
       brand: schemaProduct.brandName || null,
       subCat: schemaProduct._subCat || null,
       variantType: schemaProduct.variantType || null,
-      size: schemaProduct.size || null,
+      size: null, // Removed separate size field
       thicknessGrade: schemaProduct.thicknessGrade || null,
       unitType: schemaProduct.unitType || null,
       sellingUnit: schemaProduct.sellingUnit || null,

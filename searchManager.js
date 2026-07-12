@@ -36,11 +36,11 @@ const SearchManager = (function () {
 
   // ── SEARCH ────────────────────────────────────────────────
 
-  function search(query) {
+  function search(query, subcategory) {
     lastQuery = query;
 
     // Use ProductService for all product searches
-    const schemaResults = ProductService.searchProducts(query, activeCategory);
+    const schemaResults = ProductService.searchProducts(query, activeCategory, subcategory);
 
     // Convert to legacy format for current UI compatibility
     return ProductService.toLegacyProducts(schemaResults);

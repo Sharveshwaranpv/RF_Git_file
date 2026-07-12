@@ -41,6 +41,8 @@
       --sans:      'Inter', system-ui, sans-serif;
       --shadow:    0 1px 3px rgba(0,0,0,.07), 0 1px 2px rgba(0,0,0,.05);
       --sidebar-w: 240px;
+      --workspace-w: 360px;
+      --workspace-collapsed-w: 60px;
     }
 
     body {
@@ -81,15 +83,18 @@
       gap: 12px;
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
+      cursor: pointer;
+      transition: transform .25s cubic-bezier(.34,1.56,.64,1);
+    }
+    .sidebar-header:hover {
+      transform: scale(1.04);
     }
     .sidebar-logo-icon {
       width: 36px; height: 36px; border-radius: 9px;
       background: #1c2b3a;
       display: flex; align-items: center; justify-content: center;
       color: #fff; font-size: 18px; flex-shrink: 0;
-      transition: transform .25s cubic-bezier(.34,1.56,.64,1);
     }
-    .sidebar-logo-icon:hover { transform: scale(1.1); }
     .sidebar-logo-name { font-size: 14px; font-weight: 600; }
     .sidebar-logo-sub  { font-size: 11px; color: var(--text-3); margin-top: 1px; }
 
@@ -173,6 +178,15 @@
       padding: 1rem 1.5rem 4rem;
       max-width: calc(100% - var(--sidebar-w));
       min-width: 0;
+      transition: margin-right 0.3s ease, max-width 0.3s ease;
+    }
+    .main-content.has-workspace {
+      margin-right: var(--workspace-w);
+      max-width: calc(100% - var(--sidebar-w) - var(--workspace-w));
+    }
+    .main-content.has-workspace-collapsed {
+      margin-right: var(--workspace-collapsed-w);
+      max-width: calc(100% - var(--sidebar-w) - var(--workspace-collapsed-w));
     }
 
     /* Mobile sidebar toggle */
@@ -401,6 +415,33 @@
     .order-card:hover {
       border-color: var(--blue);
       box-shadow: 0 0 0 3px rgba(37,99,235,.08);
+    }
+    .order-card.expanded {
+      flex-direction: column;
+      align-items: stretch;
+      cursor: default;
+    }
+    .order-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      gap: 12px;
+    }
+    .order-card-delete-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-3);
+      cursor: pointer;
+      font-size: 16px;
+      padding: 4px;
+      transition: color 0.15s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .order-card-delete-btn:hover {
+      color: var(--danger);
     }
     .order-card-main { flex: 1; min-width: 0; }
     .order-card-name {
@@ -764,13 +805,373 @@
       .sidebar-backdrop.open { display: block; }
     }
 
-    @media (max-width: 560px) {
-      .btn-header span { display: none; }
-      .pick-table th:nth-child(2), .pick-table td:nth-child(2) { display: none; }
-      .order-card { padding: .875rem 1rem; }
-      .order-actions-right { margin-left: 0; }
-      .qty-stepper .qty-btn { width: 40px; height: 40px; }
-      .qty-stepper.sm .qty-btn { width: 32px; height: 32px; }
+    /* ── ORDER WORKSPACE ────────────────────────────────── */
+    .order-workspace {
+      width: var(--workspace-w);
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      position: fixed;
+      top: 0; right: 0; bottom: 0;
+      z-index: 50;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      overflow: hidden;
+      box-shadow: -2px 0 8px rgba(0,0,0,0.05);
+    }
+    
+    .order-workspace.collapsed {
+      width: 60px;
+      cursor: pointer;
+    }
+    
+    .order-workspace-header {
+      padding: 1rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      position: relative;
+    }
+    
+    .order-workspace.collapsed .order-workspace-header {
+      align-items: center;
+      padding: 1rem 0.5rem;
+    }
+    
+    .order-workspace-collapse-btn {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      background: transparent;
+      border: none;
+      color: var(--text-3);
+      cursor: pointer;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      transition: background 0.15s;
+    }
+    
+    .order-workspace-collapse-btn:hover {
+      background: var(--bg);
+      color: var(--text);
+    }
+    
+    .order-workspace.collapsed .order-workspace-collapse-btn {
+      position: static;
+      margin-bottom: 12px;
+    }
+    
+    .order-workspace-title {
+      font-weight: 600;
+      font-size: 14px;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    
+    .order-workspace-customer {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--blue);
+      margin-top: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    
+    .order-workspace-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--text-3);
+      margin-top: 2px;
+    }
+    
+    .order-workspace-change-btn {
+      background: var(--blue-lt);
+      color: var(--blue);
+      border: none;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    .order-workspace-change-btn:hover {
+      opacity: 0.85;
+    }
+    
+    .order-workspace-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    
+    .order-workspace.collapsed .order-workspace-content {
+      padding: 1rem 0;
+      align-items: center;
+    }
+    
+    .order-workspace-items-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    
+    .order-workspace-item-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    
+    .order-workspace-item-info {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    
+    .order-workspace-item-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      line-height: 1.3;
+    }
+    
+    .order-workspace-item-remove {
+      background: transparent;
+      border: none;
+      color: var(--text-3);
+      cursor: pointer;
+      font-size: 14px;
+      padding: 2px;
+      transition: color 0.15s;
+    }
+    .order-workspace-item-remove:hover {
+      color: var(--red);
+    }
+    
+    .order-workspace-item-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    
+    .order-workspace-item-price {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-2);
+    }
+    
+    .order-workspace-collapsed-icon {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      color: var(--text-3);
+    }
+    
+    .order-workspace.collapsed .order-workspace-collapsed-icon {
+      display: flex;
+    }
+    
+    .order-workspace.collapsed .order-workspace-expanded-view {
+      display: none;
+    }
+    
+    .order-card-details-wrapper {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      overflow: hidden;
+      width: 100%;
+    }
+    .order-card-details-wrapper.expanded {
+      grid-template-rows: 1fr;
+    }
+    .order-card-details-content {
+      min-height: 0;
+    }
+
+    .workspace-items-accordion {
+      display: grid;
+      grid-template-rows: 1fr;
+      flex-grow: 1;
+      transition: grid-template-rows 0.3s cubic-bezier(0.4, 0, 0.2, 1), flex-grow 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      overflow: hidden;
+      will-change: grid-template-rows, flex-grow;
+    }
+    .order-workspace.items-collapsed .workspace-items-accordion {
+      grid-template-rows: 0fr;
+      flex-grow: 0;
+    }
+    .workspace-items-content {
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+    
+    /* Sidebar Subcategories Accordion CSS */
+    .sidebar-sub-wrapper {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+      overflow: hidden;
+    }
+    .sidebar-sub-wrapper.expanded {
+      grid-template-rows: 1fr;
+    }
+    .sidebar-sub-content {
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      padding-left: 20px;
+      gap: 4px;
+      margin-top: 4px;
+      margin-bottom: 4px;
+    }
+    .sidebar-sub-item {
+      background: none;
+      border: none;
+      color: var(--text-2);
+      font-size: 13px;
+      padding: 6px 12px;
+      text-align: left;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .sidebar-sub-item:hover {
+      background: var(--hover);
+      color: var(--text);
+    }
+    .sidebar-sub-item.active {
+      background: var(--active);
+      color: var(--text);
+      font-weight: 600;
+    }
+    .cat-arrow.open {
+      transform: rotate(180deg);
+    }
+    
+    .order-workspace-footer {
+      padding: 1rem;
+      border-top: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    
+    .order-workspace-summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-2);
+    }
+    
+    .order-workspace-summary-val {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    
+    /* Device specific responsiveness */
+    @media (max-width: 1024px) {
+      .order-workspace {
+        width: 320px;
+      }
+      .order-workspace.collapsed {
+        width: 60px;
+      }
+    }
+    
+    @media (max-width: 768px) {
+      .order-workspace {
+        position: fixed;
+        top: auto;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        width: 100% !important;
+        height: 60px;
+        z-index: 150;
+        border-radius: var(--radius-md) var(--radius-md) 0 0;
+        border-left: none;
+        border-top: 1px solid var(--border);
+        box-shadow: 0 -4px 16px rgba(0,0,0,0.08);
+      }
+      
+      .main-content.has-workspace,
+      .main-content.has-workspace-collapsed {
+        margin-right: 0 !important;
+        max-width: 100% !important;
+      }
+      
+      .order-workspace.collapsed {
+        height: 60px;
+      }
+      
+      .order-workspace.expanded-mobile {
+        height: 80vh !important;
+      }
+      
+      .order-workspace-collapse-btn {
+        top: 16px;
+        right: 16px;
+      }
+      
+      .order-workspace-header {
+        height: 60px;
+        flex-direction: row !important;
+        align-items: center !important;
+        justify-content: space-between;
+        padding: 0 16px !important;
+      }
+      
+      .order-workspace.collapsed .order-workspace-expanded-view {
+        display: flex;
+        flex: 1;
+        align-items: center;
+        justify-content: space-between;
+      }
+      
+      .order-workspace.collapsed .order-workspace-collapsed-icon {
+        display: none !important;
+      }
+      
+      .order-workspace.collapsed .order-workspace-customer {
+        margin-top: 0;
+        font-size: 14px;
+      }
+      
+      .order-workspace.collapsed .order-workspace-meta {
+        margin-top: 0;
+      }
+      
+      .order-workspace.collapsed .order-workspace-content,
+      .order-workspace.collapsed .order-workspace-footer {
+        display: none !important;
+      }
     }
   </style>
 </head>
@@ -796,7 +1197,7 @@
         <i class="ti ti-clipboard-list" aria-hidden="true"></i>
         Customer Orders
       </button>
-      <button class="sidebar-item" id="sidebarNavProducts" onclick="showProductSearch()">
+      <button class="sidebar-item" id="sidebarNavProducts" onclick="window.showProductSearchAll()">
         <i class="ti ti-package" aria-hidden="true"></i>
         Products
       </button>
@@ -854,6 +1255,60 @@
 
 <!-- Mobile sidebar backdrop -->
 <div class="sidebar-backdrop" id="sidebarBackdrop" onclick="closeSidebar()"></div>
+
+<!-- Persistent Order Workspace -->
+<div id="orderWorkspace" class="order-workspace" style="display:none" onclick="if(this.classList.contains('collapsed')) window._toggleWorkspace()">
+  <!-- Collapse Button -->
+  <button class="order-workspace-collapse-btn" onclick="event.stopPropagation(); window._toggleWorkspace()" aria-label="Toggle workspace size">
+    <i class="ti ti-chevron-right" id="wsCollapseIcon" aria-hidden="true"></i>
+  </button>
+
+  <div class="order-workspace-expanded-view" style="display:flex; flex-direction:column; height:100%">
+    <!-- Active Orders Selector List (Top section, similar to categories on left) -->
+    <div style="padding:1rem 1rem 0.5rem; border-bottom:1px solid var(--border)">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px">
+        <div style="font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--text-3)">Active Orders</div>
+        <button class="btn-primary" style="padding:4px 8px; font-size:11px; font-weight:600; gap:4px; height:24px" onclick="event.stopPropagation(); window._wsCreateNewOrder()">
+          <i class="ti ti-plus" aria-hidden="true"></i> New
+        </button>
+      </div>
+      <div id="wsActiveOrdersList" style="display:flex; flex-direction:column; gap:4px; max-height:140px; overflow-y:auto; padding-right:4px">
+        <!-- Active orders buttons rendered here, clicking one sets active order -->
+      </div>
+    </div>
+
+    <!-- Workspace Items Accordion Wrapper -->
+    <div class="workspace-items-accordion" id="wsItemsAccordion">
+      <div class="workspace-items-content">
+        <!-- Selected Order Items Section (Middle section) -->
+        <div class="order-workspace-content" style="flex:1; overflow-y:auto; padding:0.75rem 1rem">
+          <div style="font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--text-3); margin-bottom:8px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" id="wsItemsHeader">Order Items</div>
+          <div class="order-workspace-items-list" id="wsItemsList">
+            <!-- Items of currently selected order rendered here -->
+          </div>
+        </div>
+
+        <!-- Footer Section (Bottom section) -->
+        <div class="order-workspace-footer">
+          <div class="order-workspace-summary">
+            <span>Total Items:</span>
+            <span class="order-workspace-summary-val" id="wsTotalItems">0</span>
+          </div>
+          <button class="btn-primary" style="width:100%; justify-content:center; gap:8px" onclick="event.stopPropagation(); window._wsCheckout()">
+            <i class="ti ti-list-check" aria-hidden="true"></i>
+            <span>Checkout / Picking List</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Collapsed View Overlay -->
+  <div class="order-workspace-collapsed-icon">
+    <i class="ti ti-file-invoice" style="font-size:20px; color:var(--blue)"></i>
+    <span style="font-size:12px; font-weight:700; background:var(--blue-lt); color:var(--blue); padding:2px 6px; border-radius:10px" id="wsCollapsedCount">0</span>
+  </div>
+</div>
 
 <!-- ═══════════════════════════════════════════════════
      MAIN CONTENT
@@ -1001,6 +1456,35 @@
       <i class="ti ti-plus" aria-hidden="true"></i>
       Add to Order
     </button>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     ORDER SELECTOR POPUP MODAL
+     ═══════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="orderSelectorModal" style="display:none; z-index:110" onclick="if(event.target===this)window._closeOrderSelector()" role="dialog" aria-modal="true" aria-labelledby="orderSelectorTitle">
+  <div class="modal" style="max-width:380px; text-align:center; padding:20px">
+    <div class="modal-head" style="justify-content:space-between; margin-bottom:12px; align-items:center">
+      <div style="text-align:left">
+        <div class="modal-title" id="orderSelectorTitle" style="font-size:16px; font-weight:600; color:var(--text)">Add to Order</div>
+        <div class="modal-sub" style="font-size:12px; color:var(--text-3); margin-top:2px">Select an order or create a new one</div>
+      </div>
+      <button class="close-btn" onclick="window._closeOrderSelector()" aria-label="Close">
+        <i class="ti ti-x" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <!-- Create Order Option in top center rectangle box -->
+    <div style="margin-bottom:16px">
+      <button class="btn-add-full" onclick="window._createOrderAndAdd()" style="font-weight:600; padding:12px; font-size:14px; width:100%; border-radius:var(--radius-sm)">
+        <i class="ti ti-plus" aria-hidden="true"></i> Create New Order
+      </button>
+    </div>
+
+    <!-- Order of active orders in square box below -->
+    <div style="border:1px solid var(--border-md); border-radius:var(--radius-sm); background:var(--bg); padding:8px; max-height:200px; overflow-y:auto; text-align:left" id="activeOrdersListBox">
+      <!-- Active orders list will be dynamically populated -->
+    </div>
   </div>
 </div>
 

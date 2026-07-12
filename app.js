@@ -9,9 +9,15 @@ let selectedProduct = null;
 let currentView = 'productSearchView';
 let productSearchQuery = '';
 let productSearchCategory = 'All';
+let productSearchSubcategory = 'All'; // Active subcategory filter
 let orderSearchQuery = '';
 let orderSearchCategory = 'All';
 let historyFilters = { query: '', dateRange: 'all', sort: 'newest', dateFrom: '', dateTo: '' };
+let navigationHistory = []; // Tracks navigation state history stack
+let orderChosenForSession = false; // Tracks if order was selected/created during active product modal session
+let workspaceCollapsed = localStorage.getItem('workspaceCollapsed') === 'true'; // Collapse/expand state of the Order Workspace sidebar
+let itemsCollapsed = false; // Accordion state for active order items list
+let expandedOrderId = null; // ID of the inline expanded order card in the Customer Orders list
 
 // Scroll memory per view
 const scrollMemory = {
@@ -66,25 +72,91 @@ function updateSidebarActiveState() {
     navOrders.classList.toggle('active', isOrdersView);
   }
   if (navProducts) {
-    navProducts.classList.toggle('active', currentView === 'productSearchView');
+    navProducts.classList.toggle('active', currentView === 'productSearchView' && productSearchCategory === 'All');
   }
 
-  // Update category items
+  // Update category items structure
   renderSidebarCategories();
+
+  // Update category and subcategory active states dynamically on existing DOM elements
+  const groups = document.querySelectorAll('.sidebar-cat-group');
+  groups.forEach(group => {
+    const btn = group.querySelector('.sidebar-item');
+    const arrow = group.querySelector('.cat-arrow');
+    const wrapper = group.querySelector('.sidebar-sub-wrapper');
+    if (!btn) return;
+
+    const span = btn.querySelector('span');
+    const catName = span ? span.textContent.trim() : btn.textContent.trim();
+    
+    const isCatActive = currentView === 'productSearchView' && catName === productSearchCategory;
+    btn.classList.toggle('active', isCatActive);
+    
+    if (arrow) {
+      arrow.classList.toggle('open', isCatActive);
+    }
+    if (wrapper) {
+      wrapper.classList.toggle('expanded', isCatActive);
+      
+      const subButtons = wrapper.querySelectorAll('.sidebar-sub-item');
+      subButtons.forEach(subBtn => {
+        const subName = subBtn.textContent.trim();
+        const isSubActive = productSearchSubcategory === subName || (subName === 'All Paint' && productSearchSubcategory === 'All');
+        subBtn.classList.toggle('active', isSubActive);
+      });
+    }
+  });
 }
 
 function renderSidebarCategories() {
   const container = document.getElementById('sidebarCategories');
   if (!container) return;
 
+  // Preserve DOM nodes to allow smooth CSS accordion slide animations
+  if (container.children.length > 0) return;
+
   const cats = SearchManager.getCategories();
   const isProductView = currentView === 'productSearchView';
 
   container.innerHTML = cats.map(c => {
     const isActive = isProductView && c === productSearchCategory;
-    return `<button class="sidebar-item${isActive ? ' active' : ''}" onclick="window._setProductCategory('${c}')">${c}</button>`;
+    
+    let subHtml = '';
+    if (c === 'Paint') {
+      const subcats = ['All Paint', 'Interior', 'Exterior', 'Primer'];
+      const isExpanded = isProductView && productSearchCategory === 'Paint';
+      
+      const subItemsHtml = subcats.map(sc => {
+        const isSubActive = productSearchSubcategory === sc || (sc === 'All Paint' && productSearchSubcategory === 'All');
+        const scValue = sc === 'All Paint' ? 'All' : sc;
+        return `<button class="sidebar-sub-item${isSubActive ? ' active' : ''}" onclick="event.stopPropagation(); window._setProductSubcategory('${scValue}')">${sc}</button>`;
+      }).join('');
+      
+      subHtml = `
+        <div class="sidebar-sub-wrapper${isExpanded ? ' expanded' : ''}">
+          <div class="sidebar-sub-content">
+            ${subItemsHtml}
+          </div>
+        </div>`;
+    }
+
+    return `
+      <div class="sidebar-cat-group">
+        <button class="sidebar-item${isActive ? ' active' : ''}" onclick="window._setProductCategory('${c}')" style="display:flex; align-items:center; width:100%;">
+          <span>${c}</span>
+          ${c === 'Paint' ? `<i class="ti ti-chevron-down cat-arrow${isActive ? ' open' : ''}" style="font-size:12px; margin-left:auto; transition: transform 0.2s"></i>` : ''}
+        </button>
+        ${subHtml}
+      </div>`;
   }).join('');
 }
+
+window.showProductSearchAll = function () {
+  productSearchCategory = 'All';
+  productSearchSubcategory = 'All';
+  productSearchQuery = '';
+  showProductSearch();
+};
 
 
 // ── BOOT ──────────────────────────────────────────────────
@@ -100,8 +172,21 @@ document.addEventListener('DOMContentLoaded', () => {
   const saved = storage.loadAll();
   OrderManager.init(saved);
 
+  // Set default active order if none is selected
+  if (!OrderManager.getCurrentOrder()) {
+    const activeOrders = OrderManager.getAllOrders();
+    if (activeOrders.length > 0) {
+      OrderManager.setCurrentOrder(activeOrders[0].id);
+    }
+  }
+
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+      const selectorModal = document.getElementById('orderSelectorModal');
+      if (selectorModal && selectorModal.style.display !== 'none') {
+        selectorModal.classList.remove('open');
+        selectorModal.style.display = 'none';
+      }
       UIRenderer.closeModal();
       UIRenderer.closeNewOrderModal();
       // Also close mobile sidebar on Escape
@@ -140,11 +225,33 @@ function saveScroll() {
   scrollMemory[currentView] = window.scrollY;
 }
 
-function switchTo(viewName) {
+function switchTo(viewName, params = {}, isBack = false) {
   saveScroll();
+
+  if (!isBack) {
+    const currentOrderId = OrderManager.getCurrentOrder()?.id;
+    const currentState = {
+      view: currentView,
+      orderId: (currentView === 'orderDetailView' || currentView === 'searchView') ? currentOrderId : null,
+      historyTab: currentView === 'historyView' ? historyActiveTab : null
+    };
+
+    const targetOrderId = params.orderId || null;
+    const targetTab = params.tab || null;
+
+    const isDifferentView = currentView !== viewName;
+    const isDifferentOrder = (viewName === 'orderDetailView' || viewName === 'searchView') && (currentState.orderId !== targetOrderId);
+    const isDifferentTab = (viewName === 'historyView') && (currentState.historyTab !== targetTab);
+
+    if (isDifferentView || isDifferentOrder || isDifferentTab) {
+      navigationHistory.push(currentState);
+    }
+  }
+
   currentView = viewName;
   UIRenderer.showView(viewName);
   updateSidebarActiveState();
+  updateWorkspaceLayout();
   window.scrollTo({ top: scrollMemory[viewName], behavior: 'instant' });
 }
 
@@ -159,8 +266,8 @@ window.addEventListener('scroll', () => {
 
 // ── PRODUCT SEARCH (DEFAULT LANDING PAGE) ───────────────
 
-function showProductSearch() {
-  switchTo('productSearchView');
+function showProductSearch(isBack = false) {
+  switchTo('productSearchView', {}, isBack);
   UIRenderer.hidePickingList();
 
   const input = document.getElementById('productSearchInput');
@@ -171,10 +278,12 @@ function showProductSearch() {
     newInput.addEventListener('input', onProductSearchInput);
     newInput.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.target.value = ''; onProductSearchInput(); }
+      if (e.key === 'Enter') { e.preventDefault(); onProductSearchInput(); e.target.blur(); }
     });
   }
 
   renderProductSearchResults();
+  renderOrderWorkspace();
 
   requestAnimationFrame(() => {
     window.scrollTo(0, HomeState.scrollY);
@@ -188,10 +297,52 @@ function onProductSearchInput() {
 }
 
 window._setProductCategory = function (cat) {
-  productSearchCategory = cat;
-  SearchManager.setCategory(cat);
+  const isSame = productSearchCategory === cat;
+  if (isSame) {
+    productSearchCategory = 'All';
+  } else {
+    productSearchCategory = cat;
+  }
+  productSearchSubcategory = 'All'; // Reset subcategory when category changes
+  SearchManager.setCategory(productSearchCategory);
+
+  // Directly update classes in DOM to trigger smooth CSS animations
+  const groups = document.querySelectorAll('.sidebar-cat-group');
+  groups.forEach(group => {
+    const btn = group.querySelector('.sidebar-item');
+    const arrow = group.querySelector('.cat-arrow');
+    const wrapper = group.querySelector('.sidebar-sub-wrapper');
+    if (!btn) return;
+    
+    const span = btn.querySelector('span');
+    const catName = span ? span.textContent.trim() : btn.textContent.trim();
+    
+    if (catName === cat) {
+      if (isSame) {
+        btn.classList.remove('active');
+        if (arrow) arrow.classList.remove('open');
+        if (wrapper) wrapper.classList.remove('expanded');
+      } else {
+        btn.classList.add('active');
+        if (arrow) arrow.classList.add('open');
+        if (wrapper) wrapper.classList.add('expanded');
+      }
+    } else {
+      btn.classList.remove('active');
+      if (arrow) arrow.classList.remove('open');
+      if (wrapper) wrapper.classList.remove('expanded');
+    }
+  });
+
+  requestAnimationFrame(() => {
+    showProductSearch();
+    if (window.innerWidth <= 768) closeSidebar();
+  });
+};
+
+window._setProductSubcategory = function (subcat) {
+  productSearchSubcategory = subcat;
   showProductSearch();
-  // On mobile, close sidebar after selection
   if (window.innerWidth <= 768) closeSidebar();
 };
 
@@ -200,7 +351,7 @@ function renderProductSearchResults() {
   if (!resultsEl) return;
 
   SearchManager.setCategory(productSearchCategory);
-  let results = SearchManager.search(productSearchQuery);
+  let results = SearchManager.search(productSearchQuery, productSearchSubcategory);
 
   // If "All" is selected and no search query, sort by priority
   if (productSearchCategory === 'All' && !productSearchQuery.trim()) {
@@ -270,8 +421,8 @@ function sortProductsByPriority(products) {
     const priB = categoryPriority[b.cat] || 99;
     if (priA !== priB) return priA - priB;
 
-    // 3. Finally sort by name
-    return (a.name || '').localeCompare(b.name || '');
+    // 3. Finally sort by name (using natural sorting for sizes)
+    return (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' });
   });
 }
 
@@ -283,9 +434,97 @@ function selectProductForQuickView(productId) {
 
 window._selectProductForQuickView = selectProductForQuickView;
 
+window._resetOrderChosenForSession = function () {
+  orderChosenForSession = false;
+};
+
+window._createOrderAndAdd = function () {
+  const order = OrderManager.createOrder({ customerName: '', phone: '', notes: '' });
+  storage.saveAll(OrderManager.toJSON());
+  
+  OrderManager.setCurrentOrder(order.id);
+  window._closeOrderSelector();
+  
+  addProductToActiveOrder(order.id);
+};
+
+window._selectOrderAndAdd = function (orderId) {
+  OrderManager.setCurrentOrder(orderId);
+  window._closeOrderSelector();
+  
+  addProductToActiveOrder(orderId);
+};
+
+window._closeOrderSelector = function () {
+  const selectorModal = document.getElementById('orderSelectorModal');
+  if (selectorModal) {
+    selectorModal.classList.remove('open');
+    setTimeout(() => { selectorModal.style.display = 'none'; }, 200);
+  }
+};
+
+function addProductToActiveOrder(orderId) {
+  if (!selectedProduct) return;
+  const qty = UIRenderer.getModalQty();
+  
+  const result = OrderManager.addItem(orderId, selectedProduct, qty);
+  storage.saveAll(OrderManager.toJSON());
+
+  const order = OrderManager.getOrder(orderId);
+  const name = order ? (order.customerName || 'Walk-in') : '';
+  UIRenderer.showToast(`✓ Added to ${name}`, 'success');
+
+  UIRenderer.closeModal();
+  selectedProduct = null;
+  
+  itemsCollapsed = false;
+  
+  renderOrderSearchResults();
+  renderOrderWorkspace();
+}
+
+function renderActiveOrdersInSelector() {
+  const container = document.getElementById('activeOrdersListBox');
+  if (!container) return;
+
+  const orders = OrderManager.getAllOrders();
+  if (orders.length === 0) {
+    container.innerHTML = `<div style="text-align: center; color: var(--text-3); font-size: 13px; padding: 16px 0;">No active orders found</div>`;
+    return;
+  }
+
+  container.innerHTML = orders.map(o => {
+    const name = o.customerName || 'Walk-in';
+    const itemsCount = o.items ? o.items.length : 0;
+    const dateStr = new Date(o.createdAt).toLocaleDateString();
+    return `
+      <div class="order-selector-item" onclick="window._selectOrderAndAdd(${o.id})" style="padding: 10px; border-bottom: 1px solid var(--border); cursor: pointer; display: flex; justify-content: space-between; align-items: center; transition: background 0.1s;">
+        <div>
+          <div style="font-weight: 500; font-size: 13px; color: var(--text);">${name}</div>
+          <div style="font-size: 11px; color: var(--text-3);">Ref: ${o.ref} · ${dateStr}</div>
+        </div>
+        <span style="font-size: 11px; background: var(--blue-lt); color: var(--blue); padding: 2px 6px; border-radius: 4px; font-weight: 500;">
+          ${itemsCount} items
+        </span>
+      </div>
+    `;
+  }).join('');
+  
+  const styleId = 'orderSelectorItemStyles';
+  if (!document.getElementById(styleId)) {
+    const style = document.createElement('style');
+    style.id = styleId;
+    style.innerHTML = `
+      .order-selector-item:last-child { border-bottom: none !important; }
+      .order-selector-item:hover { background: var(--border) !important; }
+    `;
+    document.head.appendChild(style);
+  }
+}
+
 // ── ORDERS LIST VIEW ──────────────────────────────────────
 
-function showOrdersList() {
+function showOrdersList(isBack = false) {
   const input = document.getElementById('productSearchInput');
   if (input) {
     HomeState.searchText = input.value;
@@ -293,11 +532,11 @@ function showOrdersList() {
   HomeState.activeCategory = productSearchCategory;
   HomeState.scrollY = window.scrollY;
 
-  switchTo('ordersListView');
+  switchTo('ordersListView', {}, isBack);
   UIRenderer.hidePickingList();
 
   const orders = OrderManager.getAllOrders();
-  UIRenderer.renderOrdersList(orders, OrderManager.getStatusConfig);
+  UIRenderer.renderOrdersList(orders, OrderManager.getStatusConfig, expandedOrderId, SearchManager.formatShort);
 
   requestAnimationFrame(() => {
     window.scrollTo(0, OrdersState.scrollY);
@@ -305,6 +544,204 @@ function showOrdersList() {
 }
 
 window._showOrdersList = showOrdersList;
+
+function renderOrderWorkspace() {
+  updateWorkspaceLayout();
+
+  const panel = document.getElementById('orderWorkspace');
+  if (!panel) return;
+
+  const order = OrderManager.getCurrentOrder();
+
+  // Populate Active Orders List (top navigation list)
+  const activeOrdersListEl = document.getElementById('wsActiveOrdersList');
+  if (activeOrdersListEl) {
+    const orders = OrderManager.getAllOrders();
+    if (orders.length === 0) {
+      activeOrdersListEl.innerHTML = `
+        <div style="text-align: center; color: var(--text-3); font-size: 11px; padding: 12px 0;">No active orders</div>
+      `;
+    } else {
+      activeOrdersListEl.innerHTML = orders.map(o => {
+        const isActive = order && order.id === o.id;
+        const name = o.customerName || 'Walk-in';
+        return `
+          <button class="sidebar-item${isActive ? ' active' : ''}" onclick="event.stopPropagation(); window._wsSelectOrder(${o.id})" style="padding: 6px 10px; font-size: 12px; font-weight: 500; height: 32px; display: flex; justify-content: space-between; align-items: center; border: none; background: transparent; width: 100%; border-radius: var(--radius-sm); text-align: left; cursor: pointer;">
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; display: flex; align-items: center;">
+              <i class="ti ti-file-invoice" aria-hidden="true" style="font-size: 14px; margin-right: 6px; flex-shrink: 0;"></i>${name}
+            </span>
+            <span style="font-size: 10px; opacity: 0.8; font-family: var(--mono); flex-shrink: 0;">Ref: ${o.ref}</span>
+          </button>
+        `;
+      }).join('');
+    }
+  }
+
+  const itemsHeaderEl = document.getElementById('wsItemsHeader');
+  const itemsListEl = document.getElementById('wsItemsList');
+  const totalItemsEl = document.getElementById('wsTotalItems');
+  const collapsedCountEl = document.getElementById('wsCollapsedCount');
+
+  if (!order) {
+    if (itemsHeaderEl) itemsHeaderEl.textContent = 'Order Items';
+    if (itemsListEl) {
+      itemsListEl.innerHTML = `
+        <div style="text-align: center; color: var(--text-3); font-size: 12px; padding: 24px 8px; border: 1px dashed var(--border); border-radius: var(--radius-sm);">
+          No active order selected. Click an order above or click New.
+        </div>
+      `;
+    }
+    if (totalItemsEl) totalItemsEl.textContent = '0';
+    if (collapsedCountEl) collapsedCountEl.textContent = '0';
+    return;
+  }
+
+  const name = order.customerName || 'Walk-in';
+  const items = order.items || [];
+  const totalCount = items.reduce((sum, item) => sum + item.qty, 0);
+
+  if (itemsHeaderEl) itemsHeaderEl.textContent = `Order Items — ${name}`;
+  if (totalItemsEl) totalItemsEl.textContent = totalCount;
+  if (collapsedCountEl) collapsedCountEl.textContent = totalCount;
+
+  if (itemsListEl) {
+    if (items.length === 0) {
+      itemsListEl.innerHTML = `
+        <div style="text-align: center; color: var(--text-3); font-size: 12px; padding: 24px 8px; border: 1px dashed var(--border); border-radius: var(--radius-sm);">
+          No items in this order yet.
+        </div>
+      `;
+    } else {
+      itemsListEl.innerHTML = items.map(item => {
+        return `
+          <div class="order-workspace-item-card">
+            <div class="order-workspace-item-info">
+              <div class="order-workspace-item-name">${item.name}</div>
+              <button class="order-workspace-item-remove" onclick="event.stopPropagation(); window._wsRemoveItem(${order.id}, ${item.productId})" aria-label="Remove item">
+                <i class="ti ti-trash" aria-hidden="true"></i>
+              </button>
+            </div>
+            <div class="order-workspace-item-actions">
+              <div class="qty-stepper sm">
+                <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._wsStepItemQty(${order.id}, ${item.productId}, -1)">-</button>
+                <input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="width: 32px; font-size: 12px; height: 28px;" />
+                <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._wsStepItemQty(${order.id}, ${item.productId}, 1)">+</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+}
+
+window._toggleWorkspace = function () {
+  const panel = document.getElementById('orderWorkspace');
+  if (!panel) return;
+
+  if (window.innerWidth <= 768) {
+    panel.classList.toggle('expanded-mobile');
+  } else {
+    workspaceCollapsed = !workspaceCollapsed;
+    localStorage.setItem('workspaceCollapsed', workspaceCollapsed);
+    updateWorkspaceLayout();
+  }
+};
+
+function updateWorkspaceLayout() {
+  const ws = document.getElementById('orderWorkspace');
+  const main = document.querySelector('.main-content');
+  if (!ws || !main) return;
+
+  const showWorkspace = currentView === 'productSearchView';
+
+  if (showWorkspace) {
+    ws.style.display = 'flex';
+    
+    // Toggle items collapsed state
+    ws.classList.toggle('items-collapsed', itemsCollapsed);
+    
+    if (window.innerWidth > 768) {
+      if (workspaceCollapsed) {
+        ws.classList.add('collapsed');
+        main.classList.remove('has-workspace');
+        main.classList.add('has-workspace-collapsed');
+      } else {
+        ws.classList.remove('collapsed');
+        main.classList.add('has-workspace');
+        main.classList.remove('has-workspace-collapsed');
+      }
+      
+      const icon = document.getElementById('wsCollapseIcon');
+      if (icon) {
+        icon.className = workspaceCollapsed ? 'ti ti-chevron-left' : 'ti ti-chevron-right';
+      }
+    } else {
+      main.classList.remove('has-workspace', 'has-workspace-collapsed');
+    }
+  } else {
+    ws.style.display = 'none';
+    main.classList.remove('has-workspace', 'has-workspace-collapsed');
+  }
+}
+
+window._wsSelectOrder = function (orderId) {
+  const currentOrder = OrderManager.getCurrentOrder();
+  if (currentOrder && currentOrder.id === orderId) {
+    itemsCollapsed = !itemsCollapsed;
+    
+    const ws = document.getElementById('orderWorkspace');
+    if (ws) {
+      ws.classList.toggle('items-collapsed', itemsCollapsed);
+    }
+    
+    // If collapsing, skip rendering updates to allow buttery-smooth animation
+    if (itemsCollapsed) {
+      return;
+    }
+  } else {
+    OrderManager.setCurrentOrder(orderId);
+    itemsCollapsed = false;
+    
+    const ws = document.getElementById('orderWorkspace');
+    if (ws) {
+      ws.classList.remove('items-collapsed');
+    }
+  }
+
+  requestAnimationFrame(() => {
+    renderOrderWorkspace();
+    renderProductSearchResults();
+  });
+};
+
+window._wsCreateNewOrder = function () {
+  const order = OrderManager.createOrder({ customerName: '', phone: '', notes: '' });
+  storage.saveAll(OrderManager.toJSON());
+  OrderManager.setCurrentOrder(order.id);
+  itemsCollapsed = false;
+  
+  UIRenderer.showToast(`Order ${order.ref} created`, 'success');
+  renderOrderWorkspace();
+  renderProductSearchResults();
+};
+
+window._wsRemoveItem = function (orderId, productId) {
+  removeItem(orderId, productId);
+  renderOrderWorkspace();
+};
+
+window._wsStepItemQty = function (orderId, productId, delta) {
+  stepItemQty(orderId, productId, delta);
+  renderOrderWorkspace();
+};
+
+window._wsCheckout = function () {
+  const order = OrderManager.getCurrentOrder();
+  if (order) {
+    window._generatePickingList(order.id);
+  }
+};
 
 // ── NEW ORDER ─────────────────────────────────────────────
 
@@ -407,14 +844,15 @@ function _promptCustomerDetails(action, orderId) {
 
 // ── ORDER DETAIL VIEW ─────────────────────────────────────
 
-function openOrderDetail(orderId) {
+function openOrderDetail(orderId, isBack = false) {
   OrderManager.setCurrentOrder(orderId);
   const order = OrderManager.getOrder(orderId);
   if (!order) return;
 
-  switchTo('orderDetailView');
+  switchTo('orderDetailView', { orderId }, isBack);
   UIRenderer.hidePickingList();
   UIRenderer.renderOrderDetail(order, OrderManager.getStatusConfig, SearchManager.formatShort);
+  renderOrderWorkspace();
 }
 
 window._openOrder = openOrderDetail;
@@ -422,20 +860,24 @@ window._openOrder = openOrderDetail;
 // ── BACK NAVIGATION ───────────────────────────────────────
 
 function goBack() {
-  if (currentView === 'searchView') {
-    const orderId = OrderManager.getCurrentOrder()?.id;
-    if (orderId) {
-      openOrderDetail(orderId);
+  if (navigationHistory.length > 0) {
+    const prevState = navigationHistory.pop();
+    
+    if (prevState.view === 'productSearchView') {
+      showProductSearch(true);
+    } else if (prevState.view === 'ordersListView') {
+      showOrdersList(true);
+    } else if (prevState.view === 'orderDetailView') {
+      openOrderDetail(prevState.orderId, true);
+    } else if (prevState.view === 'searchView') {
+      openSearch(prevState.orderId, true);
+    } else if (prevState.view === 'historyView') {
+      showHistoryView(prevState.historyTab || 'completed', true);
     } else {
-      showOrdersList();
+      showProductSearch(true);
     }
-  } else if (currentView === 'orderDetailView') {
-    showOrdersList();
-  } else if (currentView === 'ordersListView') {
-    OrdersState.scrollY = window.scrollY;
+  } else {
     showProductSearch();
-  } else if (currentView === 'historyView') {
-    showOrdersList();
   }
 }
 
@@ -455,9 +897,9 @@ function goHome() {
 // 'completed' | 'trash' — persists while historyView is active
 let historyActiveTab = 'completed';
 
-function showHistoryView(tab) {
+function showHistoryView(tab, isBack = false) {
   historyActiveTab = tab || historyActiveTab || 'completed';
-  switchTo('historyView');
+  switchTo('historyView', { tab }, isBack);
   UIRenderer.hidePickingList();
   renderHistoryView();
 }
@@ -639,7 +1081,7 @@ function setOrderStatus(orderId, newStatus) {
 
   if (currentView === 'ordersListView') {
     const orders = OrderManager.getAllOrders();
-    UIRenderer.renderOrdersList(orders, OrderManager.getStatusConfig);
+    UIRenderer.renderOrdersList(orders, OrderManager.getStatusConfig, expandedOrderId, SearchManager.formatShort);
   } else if (currentView === 'orderDetailView') {
     const order = OrderManager.getOrder(orderId);
     if (order) {
@@ -710,20 +1152,68 @@ function deleteOrder(orderId) {
     showOrdersList();
   } else if (currentView === 'ordersListView') {
     const orders = OrderManager.getAllOrders();
-    UIRenderer.renderOrdersList(orders, OrderManager.getStatusConfig);
+    UIRenderer.renderOrdersList(orders, OrderManager.getStatusConfig, expandedOrderId, SearchManager.formatShort);
   }
 }
 
 window._deleteOrder = deleteOrder;
 
+window._toggleOrderExpand = function (orderId) {
+  const cards = document.querySelectorAll('.order-card');
+  
+  cards.forEach(card => {
+    const wrapper = card.querySelector('.order-card-details-wrapper');
+    const clickAttr = card.getAttribute('onclick') || '';
+    if (clickAttr.includes(orderId)) {
+      if (expandedOrderId === orderId) {
+        expandedOrderId = null;
+        card.classList.remove('expanded');
+        if (wrapper) wrapper.classList.remove('expanded');
+      } else {
+        expandedOrderId = orderId;
+        card.classList.add('expanded');
+        if (wrapper) wrapper.classList.add('expanded');
+      }
+    } else {
+      card.classList.remove('expanded');
+      if (wrapper) wrapper.classList.remove('expanded');
+    }
+  });
+};
+
+window._deleteOrderFromList = function (orderId) {
+  if (confirm('Move this order to trash? (Auto-deleted after 3 days)')) {
+    OrderManager.deleteOrder(orderId);
+    storage.saveAll(OrderManager.toJSON());
+    UIRenderer.showToast('Order moved to trash');
+
+    const activeOrders = OrderManager.getAllOrders();
+    const currentOrder = OrderManager.getCurrentOrder();
+    if (!currentOrder && activeOrders.length > 0) {
+      OrderManager.setCurrentOrder(activeOrders[0].id);
+    } else if (activeOrders.length === 0) {
+      OrderManager.setCurrentOrder(null);
+    }
+
+    if (expandedOrderId === orderId) {
+      expandedOrderId = null;
+    }
+
+    renderOrderWorkspace();
+    if (currentView === 'ordersListView') {
+      showOrdersList();
+    }
+  }
+};
+
 // ── ADD PRODUCTS SEARCH (within an order) ─────────────────
 
-function openSearch(orderId) {
+function openSearch(orderId, isBack = false) {
   OrderManager.setCurrentOrder(orderId);
   const order = OrderManager.getOrder(orderId);
   if (!order) return;
 
-  switchTo('searchView');
+  switchTo('searchView', { orderId }, isBack);
   orderSearchQuery = '';
   orderSearchCategory = 'All';
 
@@ -736,6 +1226,7 @@ function openSearch(orderId) {
     input.addEventListener('input', onOrderSearchInput);
     input.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.target.value = ''; onOrderSearchInput(); }
+      if (e.key === 'Enter') { e.preventDefault(); onOrderSearchInput(); e.target.blur(); }
     });
     setTimeout(() => input.focus(), 100);
   }
@@ -805,29 +1296,30 @@ function handleAddToOrder() {
 
   const qty = UIRenderer.getModalQty();
   const order = OrderManager.getCurrentOrder();
+  
   if (!order) {
-    UIRenderer.showToast('No active order', 'warn');
+    const selectorModal = document.getElementById('orderSelectorModal');
+    if (selectorModal) {
+      selectorModal.style.display = 'flex';
+      setTimeout(() => selectorModal.classList.add('open'), 10);
+      renderActiveOrdersInSelector();
+    }
     return;
   }
 
   const result = OrderManager.addItem(order.id, selectedProduct, qty);
   storage.saveAll(OrderManager.toJSON());
 
-  if (result.action === 'updated') {
-    UIRenderer.showToast(`Updated: ${result.item.name} → ${result.item.qty} units`, 'success');
-  } else {
-    UIRenderer.showToast(`Added: ${selectedProduct.name}`, 'success');
-  }
+  const name = order.customerName || 'Walk-in';
+  UIRenderer.showToast(`✓ Added to ${name}`, 'success');
 
   UIRenderer.closeModal();
   selectedProduct = null;
-  renderOrderSearchResults();
 
-  // Return focus to search input so the user can immediately search for the next product.
-  setTimeout(() => {
-    const searchInput = document.getElementById('searchInput');
-    if (searchInput) searchInput.focus();
-  }, 50);
+  itemsCollapsed = false;
+
+  renderOrderSearchResults();
+  renderOrderWorkspace();
 }
 
 window.addToList = handleAddToOrder;
@@ -840,13 +1332,21 @@ function stepItemQty(orderId, productId, delta) {
   if (!item) return;
 
   const newQty = item.qty + delta;
-  if (newQty < 1) return;
+  if (newQty < 1) {
+    removeItem(orderId, productId);
+    return;
+  }
 
   OrderManager.updateItemQty(orderId, productId, newQty);
   storage.saveAll(OrderManager.toJSON());
 
+  renderOrderSearchResults();
+  renderOrderWorkspace();
+
   if (currentView === 'orderDetailView') {
     UIRenderer.renderOrderDetail(order, OrderManager.getStatusConfig, SearchManager.formatShort);
+  } else if (currentView === 'ordersListView') {
+    showOrdersList();
   }
 
   refreshPickingListIfVisible();
@@ -856,15 +1356,20 @@ window._stepItemQty = stepItemQty;
 
 function removeItem(orderId, productId) {
   const order = OrderManager.getOrder(orderId);
-  const item = order.items.find(i => i.productId === productId);
+  const item = order?.items.find(i => i.productId === productId);
   const name = item ? item.name : 'Item';
 
   OrderManager.removeItem(orderId, productId);
   storage.saveAll(OrderManager.toJSON());
   UIRenderer.showToast(`Removed: ${name}`);
 
+  renderOrderSearchResults();
+  renderOrderWorkspace();
+
   if (currentView === 'orderDetailView') {
     UIRenderer.renderOrderDetail(order, OrderManager.getStatusConfig, SearchManager.formatShort);
+  } else if (currentView === 'ordersListView') {
+    showOrdersList();
   }
 
   refreshPickingListIfVisible();

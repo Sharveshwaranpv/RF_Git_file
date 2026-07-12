@@ -94,12 +94,11 @@ const UIRenderer = (function () {
     catKeys.forEach(cat => {
       if (showGroupLabels) html += `<div class="group-label">${cat}</div>`;
       grouped[cat].forEach(p => {
-        // Build subtitle: brand + subCat + variantType + size
+        // Build subtitle: brand + subCat + variantType
         const parts = [
           p.brand && p.brand !== 'Various' ? p.brand : null,
           p.subCat || null,
-          p.variantType || null,
-          p.size || null
+          p.variantType || null
         ].filter(Boolean);
         const subtitle = parts.length ? parts.join(' · ') : p.cat;
 
@@ -125,7 +124,7 @@ const UIRenderer = (function () {
 
   // ── ORDERS LIST VIEW ──────────────────────────────────────
 
-  function renderOrdersList(orders, statusConfigFn) {
+  function renderOrdersList(orders, statusConfigFn, expandedOrderId = null, formatShortFn = null) {
     const el = document.getElementById('ordersList');
     const countEl = document.getElementById('ordersCount');
     if (countEl) countEl.textContent = `${orders.length} active order${orders.length === 1 ? '' : 's'}`;
@@ -149,16 +148,48 @@ const UIRenderer = (function () {
           day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
         });
         const displayName = o.customerName || 'Walk-in';
+        const isExpanded = expandedOrderId === o.id;
 
-        return `
-          <div class="order-card" onclick="window._openOrder(${o.id})" role="button" tabindex="0"
-            onkeydown="if(event.key==='Enter')window._openOrder(${o.id})">
-            <div class="order-card-main">
-              <div class="order-card-name">${displayName}</div>
-              <div class="order-card-sub">Ref: ${o.ref} · ${o.items.length} product(s) · ${dateStr}</div>
-            </div>
-            <div class="status-dropdown-wrap" onclick="event.stopPropagation();window._toggleStatusDropdown(${o.id}, event)">
-              <span class="status-badge" style="background:${cfg.bg};color:${cfg.color};border:1px solid ${cfg.color}22">
+        const fullDateStr = new Date(o.createdAt).toLocaleString('en-IN', {
+          dateStyle: 'medium', timeStyle: 'short'
+        });
+
+        let infoHtml = `<div class="order-info-block" style="background:var(--bg); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px; margin-top:12px; display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px;">`;
+        infoHtml += `
+          <div class="order-info-row" style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px;">
+            <span class="order-info-label" style="font-size:12px; color:var(--text-3)">Reference</span>
+            <span class="order-info-value" style="font-size:12px; font-family:var(--mono); font-weight:600; color:var(--text)">${o.ref}</span>
+          </div>`;
+        if (o.customerName) {
+          infoHtml += `
+            <div class="order-info-row" style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px;">
+              <span class="order-info-label" style="font-size:12px; color:var(--text-3)">Customer</span>
+              <span class="order-info-value" style="font-size:12px; color:var(--text)">${o.customerName}</span>
+            </div>`;
+        }
+        if (o.phone) {
+          infoHtml += `
+            <div class="order-info-row" style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px;">
+              <span class="order-info-label" style="font-size:12px; color:var(--text-3)">Phone</span>
+              <span class="order-info-value" style="font-size:12px; color:var(--text)">${o.phone}</span>
+            </div>`;
+        }
+        if (o.notes) {
+          infoHtml += `
+            <div class="order-info-row" style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px;">
+              <span class="order-info-label" style="font-size:12px; color:var(--text-3)">Notes</span>
+              <span class="order-info-value" style="font-size:12px; color:var(--text); font-style:italic">${o.notes}</span>
+            </div>`;
+        }
+        infoHtml += `
+          <div class="order-info-row" style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px;">
+            <span class="order-info-label" style="font-size:12px; color:var(--text-3)">Created</span>
+            <span class="order-info-value" style="font-size:12px; color:var(--text)">${fullDateStr}</span>
+          </div>
+          <div class="order-info-row" style="display:flex; justify-content:space-between; align-items:center; padding-bottom:6px;">
+            <span class="order-info-label" style="font-size:12px; color:var(--text-3)">Status</span>
+            <div class="status-dropdown-wrap" onclick="window._toggleStatusDropdown(${o.id}, event)">
+              <span class="status-badge" style="background:${cfg.bg};color:${cfg.color};border:1px solid ${cfg.color}22; cursor:pointer;">
                 ${cfg.label}
               </span>
               <div class="status-dropdown" id="statusDropdown_${o.id}">
@@ -170,6 +201,104 @@ const UIRenderer = (function () {
                 </div>
                 <div class="status-dropdown-item${o.status === 'completed' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'completed')">
                   <span class="status-dot" style="background:#16A34A"></span> Completed
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>`;
+
+        let itemsHtml = '';
+        if (!o.items.length) {
+          itemsHtml = `
+            <div style="display:flex;align-items:center;justify-content:center;padding:24px 12px" onclick="window._openSearch(${o.id})">
+              <button class="btn-primary" style="padding:10px 20px;font-size:13px">
+                <i class="ti ti-plus" aria-hidden="true"></i> Add Products
+              </button>
+            </div>`;
+        } else {
+          itemsHtml = `
+            <table class="pick-table" style="width:100%; font-size:12px; margin-top:8px;">
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th>Location</th>
+                  <th style="text-align:center">Req Qty</th>
+                  <th style="text-align:right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${o.items.map(item => `
+                  <tr>
+                    <td class="pick-pname" style="font-weight:600;">${item.name}</td>
+                    <td><span class="loc-badge sm">${formatShortFn ? formatShortFn(item) : ''}</span></td>
+                    <td class="pick-qty-cell" style="display:flex; justify-content:center;">
+                      <div class="qty-stepper sm">
+                        <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${o.id}, ${item.productId}, -1)">-</button>
+                        <input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="width: 28px; font-size:11px; height:24px;" />
+                        <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${o.id}, ${item.productId}, 1)">+</button>
+                      </div>
+                    </td>
+                    <td class="pick-action-cell" style="text-align:right;">
+                      <button class="del-btn" onclick="event.stopPropagation();window._removeItem(${o.id}, ${item.productId})" title="Remove item" style="padding:4px 8px;">
+                        <i class="ti ti-trash" aria-hidden="true"></i>
+                      </button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>`;
+        }
+
+        return `
+          <div class="order-card${isExpanded ? ' expanded' : ''}" onclick="window._toggleOrderExpand(${o.id})" role="button" tabindex="0"
+            onkeydown="if(event.key==='Enter')window._toggleOrderExpand(${o.id})">
+            <div class="order-card-header">
+              <div class="order-card-main">
+                <div class="order-card-name">${displayName}</div>
+                <div class="order-card-sub">Ref: ${o.ref} · ${o.items.length} product(s) · ${dateStr}</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:12px;">
+                <div class="status-dropdown-wrap" onclick="event.stopPropagation();window._toggleStatusDropdown(${o.id}, event)">
+                  <span class="status-badge" style="background:${cfg.bg};color:${cfg.color};border:1px solid ${cfg.color}22">
+                    ${cfg.label}
+                  </span>
+                  <div class="status-dropdown" id="statusDropdown_${o.id}">
+                    <div class="status-dropdown-item${o.status === 'pending' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'pending')">
+                      <span class="status-dot" style="background:#DC2626"></span> Pending
+                    </div>
+                    <div class="status-dropdown-item${o.status === 'picking' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'picking')">
+                      <span class="status-dot" style="background:#D97706"></span> Picking
+                    </div>
+                    <div class="status-dropdown-item${o.status === 'completed' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'completed')">
+                      <span class="status-dot" style="background:#16A34A"></span> Completed
+                    </div>
+                  </div>
+                </div>
+                <button class="order-card-delete-btn" onclick="event.stopPropagation(); window._deleteOrderFromList(${o.id})" title="Delete order">
+                  <i class="ti ti-trash" aria-hidden="true"></i>
+                </button>
+              </div>
+            </div>
+            
+            <div class="order-card-details-wrapper${isExpanded ? ' expanded' : ''}">
+              <div class="order-card-details-content" style="cursor:default;" onclick="event.stopPropagation();">
+                ${infoHtml}
+                <div style="margin-top:16px; border-top:1px solid var(--border); padding-top:12px">
+                  <div style="font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.07em; color:var(--text-3); margin-bottom:8px">Products</div>
+                  ${itemsHtml}
+                </div>
+                <div class="pick-actions" style="margin-top:16px; border-top:1px solid var(--border); padding-top:12px; display:flex; justify-content:space-between; align-items:center;">
+                  <button class="btn-secondary" onclick="window._openSearch(${o.id})" style="padding:6px 12px; font-size:12px;">
+                    <i class="ti ti-plus" aria-hidden="true"></i> Add Products
+                  </button>
+                  <div class="order-actions-right" style="display:flex; gap:8px;">
+                    <button class="btn-primary" onclick="window._generatePickingList(${o.id})" style="padding:6px 12px; font-size:12px;">
+                      <i class="ti ti-list-check" aria-hidden="true"></i> Generate Picking List
+                    </button>
+                    <button class="btn-secondary" onclick="window._exportOrderPDF(${o.id})" style="padding:6px 12px; font-size:12px;">
+                      <i class="ti ti-file-text" aria-hidden="true"></i> Export PDF
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -493,7 +622,16 @@ const UIRenderer = (function () {
       const dateFrom = document.getElementById('historyDateFrom');
       const dateTo = document.getElementById('historyDateTo');
 
-      if (searchInput) searchInput.addEventListener('input', window._onHistoryFilterChange);
+      if (searchInput) {
+        searchInput.addEventListener('input', window._onHistoryFilterChange);
+        searchInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            window._onHistoryFilterChange();
+            e.target.blur();
+          }
+        });
+      }
       if (dateFilter) dateFilter.addEventListener('change', window._onHistoryFilterChange);
       if (sortFilter) sortFilter.addEventListener('change', window._onHistoryFilterChange);
       if (dateFrom) dateFrom.addEventListener('change', window._onHistoryFilterChange);
@@ -611,7 +749,6 @@ const UIRenderer = (function () {
     if (mVariant) {
       const variantParts = [
         product.variantType || null,
-        product.size || null,
         product.sellingUnit ? ('Unit: ' + product.sellingUnit) : null
       ].filter(Boolean);
       mVariant.textContent = variantParts.join(' · ') || '—';
@@ -619,6 +756,10 @@ const UIRenderer = (function () {
     }
 
     setModalQty(1);
+
+    if (window._resetOrderChosenForSession) {
+      window._resetOrderChosenForSession();
+    }
 
     const modal = document.getElementById('modalWrap');
     modal.style.display = 'flex';
