@@ -17,35 +17,61 @@ const ProductService = (function () {
   // This is a bridge — when we migrate to Firebase, this goes away.
 
   function _normalizeProduct(raw) {
-    const brandGuess = _extractBrand(raw.name);
-    const brandId = brandGuess ? _slugify(brandGuess) : null;
-    const attributes = _extractAttributes(raw.name, raw.cat);
-    const variantSchema = _buildVariantSchema(raw.cat);
+    // Brand: use explicit brand field if present, else heuristic fallback
+    const brandName = (raw.brand && raw.brand !== 'Various' && raw.brand !== 'Generic')
+      ? raw.brand
+      : _extractBrand(raw.name);
+    const brandId = brandName ? _slugify(brandName) : null;
+
+    // Category comes from cat; subCategory from subCat
+    const variantSchema = _buildVariantSchema(raw.cat, raw.subCat);
+
+    // Build display name: show brand and size if present and not already in name
+    const displayName = raw.name;
 
     return {
       // Schema.Product fields
       id: 'prod_' + raw.id,
-      name: _cleanName(raw.name),
-      slug: _slugify(_cleanName(raw.name)),
-      description: '',
+      name: raw.name,
+      slug: _slugify(raw.name + '_' + raw.id),
+      description: raw.notes || '',
       brandId: brandId,
+      brandName: brandName || null,
       categoryId: _slugify(raw.cat),
+      subCategoryId: raw.subCat ? _slugify(raw.subCat) : null,
       keywords: raw.kw || [],
       barcode: null,
-      defaultSellingUnit: _guessDefaultUnit(raw.cat),
+      defaultSellingUnit: raw.sellingUnit || _guessDefaultUnit(raw.cat),
+      purchaseUnit: raw.purchaseUnit || null,
       variantSchema: variantSchema,
-      isActive: true,
+      isActive: raw.status !== 'inactive',
+
+      // New explicit fields from the new schema
+      variantType: raw.variantType || null,
+      size: raw.size || null,
+      thicknessGrade: raw.thicknessGrade || null,
+      unitType: raw.unitType || null,
+      sellingUnit: raw.sellingUnit || null,
+      purchasePrice: raw.purchasePrice || null,
+      sellingPrice: raw.sellingPrice || null,
+      gst: raw.gst || null,
+      minStock: raw.minStock || null,
+      currentStock: raw.currentStock || null,
+      supplier: raw.supplier || null,
+      notes: raw.notes || null,
+
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
 
-      // Extended fields for current UI compatibility
+      // Backward-compatibility fields — keep for UI and OrderManager
       _rawId: raw.id,
       _cat: raw.cat,
-      _rack: raw.rack,
-      _row: raw.row,
-      _col: raw.col,
-      _displayName: raw.name,
-      _variantAttributes: attributes,
+      _subCat: raw.subCat || null,
+      _rack: raw.rack || null,
+      _row: raw.row || null,
+      _col: raw.col || null,
+      _displayName: displayName,
+      _variantAttributes: _extractAttributes(raw),
     };
   }
 
@@ -59,6 +85,15 @@ const ProductService = (function () {
       parentId: null,
       keywords: []
     });
+  }
+
+  function _normalizeSubCategory(name, parentId) {
+    return {
+      id: _slugify(name),
+      name: name,
+      slug: _slugify(name),
+      parentId: parentId
+    };
   }
 
   function _normalizeBrand(name) {
@@ -87,9 +122,10 @@ const ProductService = (function () {
 
   function _extractBrand(name) {
     const knownBrands = [
-      'Asian Paints', 'Birla Opus', 'Nerolac',
+      'Asian Paints', 'Birla Opus', 'Nerolac', 'Dr. Fixit',
       'Anchor', 'GM', 'Havells', 'Finolex', 'Polycab',
-      'Asian', 'Birla', 'Opus'
+      'Philips', 'Pidilite', 'Sheenlac', 'Huntsman',
+      'Asian', 'Birla', 'Opus', 'Prince', 'Vavin', 'Watertec'
     ];
     for (const brand of knownBrands) {
       if (name.includes(brand)) return brand;
@@ -97,74 +133,71 @@ const ProductService = (function () {
     return null;
   }
 
-  function _cleanName(name) {
-    return name
-      .replace(/\s+\d+"?\s*x?\s*\d*[mM]?\s*$/, '')
-      .replace(/\s+\d+\s*[mMwW]?\s*$/, '')
-      .replace(/\s+\d+\.?\d*\s*[mMlLgGkK][gGlL]?\s*$/, '')
-      .replace(/\s+\d+\.?\d*\s*mm\s*$/, '')
-      .replace(/\s+\d+\.?\d*\s*HP\s*$/, '')
-      .replace(/\s+\d+\.?\d*\s*W\s*$/, '')
-      .replace(/\s+\d+[A-Za-z]\s*$/, '')
-      .replace(/\s+\d+\s*A\s*$/, '')
-      .replace(/\s+Size\s+\d+\s*$/, '')
-      .trim();
-  }
-
-  function _extractAttributes(name, category) {
+  // New: extract attributes from raw record (explicit fields take priority)
+  function _extractAttributes(raw) {
     const attrs = {};
-    const sizeMatch = name.match(/(\d+\/\d+"?|\d+\.?\d*)\s*(?:mm|"|m|g|kg|l|ml|HP|W|A)?\s*$/);
-    if (sizeMatch) attrs.size = sizeMatch[1];
-
-    if (name.includes('PVC')) attrs.material = 'PVC';
-    else if (name.includes('UPVC')) attrs.material = 'UPVC';
-    else if (name.includes('CPVC')) attrs.material = 'CPVC';
-    else if (name.includes('GI')) attrs.material = 'GI';
-    else if (name.includes('SS')) attrs.material = 'Stainless Steel';
-
-    if (category === 'Paint') {
-      const packMatch = name.match(/(\d+\s*[Ll])/);
-      if (packMatch) attrs.packSize = packMatch[1];
-    }
-
+    if (raw.variantType) attrs.variantType = raw.variantType;
+    if (raw.size) attrs.size = raw.size;
+    if (raw.thicknessGrade) attrs.grade = raw.thicknessGrade;
+    if (raw.brand && raw.brand !== 'Various') attrs.brand = raw.brand;
     return attrs;
   }
 
-  function _buildVariantSchema(category) {
+  function _buildVariantSchema(category, subCategory) {
     const schemas = {
-      'Fittings': [
-        { key: 'diameter', label: 'Diameter', type: 'select', options: ['1/2"', '3/4"', '1"', '1.5"', '2"', '3"', '4"', '6"'] },
-        { key: 'material', label: 'Material', type: 'select', options: ['PVC', 'UPVC', 'CPVC', 'GI'] }
+      'Hardware': [
+        { key: 'variantType', label: 'Type', type: 'select', options: ['Mild Steel', 'Cut-Off Wheel', 'Abrasive', 'Sand Paper'] },
+        { key: 'size', label: 'Size / Weight', type: 'text', options: [] }
       ],
       'Paint': [
-        { key: 'packSize', label: 'Pack Size', type: 'select', options: ['1L', '4L', '10L', '20L'] },
-        { key: 'type', label: 'Type', type: 'select', options: ['Interior', 'Exterior', 'Primer', 'Thinner', 'Putty'] }
+        { key: 'variantType', label: 'Type', type: 'select', options: ['Interior Paint', 'Exterior Paint', 'Wood Primer', 'Anti Rust', 'Wood Stain', 'Paint Thinner'] },
+        { key: 'size', label: 'Pack Size', type: 'select', options: ['250ml', '500ml', '1L', '4L', '10L', '20L'] }
+      ],
+      'Plumbing': [
+        { key: 'variantType', label: 'Type', type: 'select', options: ['PVC', 'CPVC', 'UPVC', 'GI', 'Light', 'Heavy', 'Bib', 'Pillar', 'Angle'] },
+        { key: 'size', label: 'Size', type: 'text', options: [] }
       ],
       'Electrical': [
-        { key: 'rating', label: 'Rating', type: 'select', options: ['6A', '16A', '32A'] },
-        { key: 'wattage', label: 'Wattage', type: 'select', options: ['7W', '12W', '20W'] }
+        { key: 'variantType', label: 'Type', type: 'select', options: ['Modular', 'LED', 'PVC', 'Nylon', 'Copper Wire'] },
+        { key: 'size', label: 'Rating / Size', type: 'text', options: [] }
       ],
-      'Hardware': [
-        { key: 'size', label: 'Size', type: 'select', options: ['1"', '2"', '3"', '4"', '5"', '6"', '8"'] }
+      'Fasteners': [
+        { key: 'variantType', label: 'Type', type: 'select', options: ['Nails', 'Hex', 'Coach', 'Expansion', 'Pop Rivet', 'Pan Head', 'HSS'] },
+        { key: 'size', label: 'Size', type: 'text', options: [] }
       ],
-      'Taps': [
-        { key: 'size', label: 'Size', type: 'select', options: ['1/2"', '3/4"', '1"'] }
+      'Tools': [
+        { key: 'variantType', label: 'Type', type: 'select', options: ['Hand Tool', 'Power Tool', 'Spirit Level', 'Manual'] },
+        { key: 'size', label: 'Size', type: 'text', options: [] }
       ],
-      'Welding': [
-        { key: 'size', label: 'Size', type: 'select', options: ['2.5mm', '3.2mm', '4"'] }
+      'Chemicals': [
+        { key: 'variantType', label: 'Type', type: 'select', options: ['Waterproofing', 'Bonding Agent', 'Adhesive', 'Lubricant', 'Sealant'] },
+        { key: 'size', label: 'Size / Weight', type: 'text', options: [] }
+      ],
+      'Materials': [
+        { key: 'variantType', label: 'Type', type: 'select', options: ['Plaster of Paris', 'Wall Paint', 'Powder'] },
+        { key: 'size', label: 'Weight / Size', type: 'text', options: [] }
+      ],
+      'Accessories': [
+        { key: 'variantType', label: 'Type', type: 'select', options: ['Paint Brush', 'Cotton', 'Sponge', 'Foam'] },
+        { key: 'size', label: 'Size', type: 'text', options: [] }
       ]
     };
-    return schemas[category] || [{ key: 'size', label: 'Size', type: 'text', options: [] }];
+    return schemas[category] || [
+      { key: 'size', label: 'Size', type: 'text', options: [] }
+    ];
   }
 
   function _guessDefaultUnit(category) {
     const unitMap = {
-      'Fittings': 'piece',
-      'Paint': 'liter',
+      'Plumbing': 'piece',
+      'Paint': 'can',
       'Electrical': 'piece',
-      'Taps': 'piece',
-      'Welding': 'piece',
-      'Hardware': 'piece'
+      'Hardware': 'piece',
+      'Fasteners': 'piece',
+      'Tools': 'piece',
+      'Chemicals': 'pack',
+      'Materials': 'bag',
+      'Accessories': 'piece'
     };
     return unitMap[category] || 'piece';
   }
@@ -195,13 +228,17 @@ const ProductService = (function () {
           _categoryCache.set(normalized.categoryId, _normalizeCategory(raw.cat));
         }
 
-        if (normalized.brandId && !_brandCache.has(normalized.brandId)) {
-          const brandName = _extractBrand(raw.name) || 'Unknown';
+        // Use the explicit brand field from the new schema
+        const brandName = (raw.brand && raw.brand !== 'Various' && raw.brand !== 'Generic')
+          ? raw.brand
+          : _extractBrand(raw.name);
+
+        if (brandName && normalized.brandId && !_brandCache.has(normalized.brandId)) {
           _brandCache.set(normalized.brandId, _normalizeBrand(brandName));
         }
 
-        const locId = _slugify(raw.rack);
-        if (!_locationCache.has(locId)) {
+        const locId = raw.rack ? _slugify(raw.rack) : null;
+        if (locId && !_locationCache.has(locId)) {
           _locationCache.set(locId, _normalizeLocation(raw.rack, !!raw.row));
         }
       }
@@ -350,12 +387,16 @@ const ProductService = (function () {
 
   function formatLocationShort(productOrItem) {
     const p = productOrItem;
+    if (!p.rack) return null; // null signals "not assigned" to the UI
     if (!p.row) return p.rack;
     return p.rack + '[' + p.row + ',' + p.col + ']';
   }
 
   function formatLocationFull(productOrItem) {
     const p = productOrItem;
+    if (!p.rack) {
+      return { rack: 'Location not assigned', detail: 'Rack location will be added during store setup' };
+    }
     if (!p.row) {
       return { rack: p.rack, detail: 'Special zone — check floor area' };
     }
@@ -367,13 +408,24 @@ const ProductService = (function () {
   function toLegacyProduct(schemaProduct) {
     if (!schemaProduct) return null;
     return {
+      // Core fields required by existing UI and OrderManager
       id: schemaProduct._rawId,
       name: schemaProduct._displayName,
       cat: schemaProduct._cat,
       rack: schemaProduct._rack,
       row: schemaProduct._row,
       col: schemaProduct._col,
-      kw: schemaProduct.keywords || []
+      kw: schemaProduct.keywords || [],
+      // New fields — available for UI display; ignored by OrderManager
+      brand: schemaProduct.brandName || null,
+      subCat: schemaProduct._subCat || null,
+      variantType: schemaProduct.variantType || null,
+      size: schemaProduct.size || null,
+      thicknessGrade: schemaProduct.thicknessGrade || null,
+      unitType: schemaProduct.unitType || null,
+      sellingUnit: schemaProduct.sellingUnit || null,
+      notes: schemaProduct.notes || null,
+      gst: schemaProduct.gst || null,
     };
   }
 

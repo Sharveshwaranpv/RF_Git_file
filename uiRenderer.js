@@ -94,14 +94,28 @@ const UIRenderer = (function () {
     catKeys.forEach(cat => {
       if (showGroupLabels) html += `<div class="group-label">${cat}</div>`;
       grouped[cat].forEach(p => {
+        // Build subtitle: brand + subCat + variantType + size
+        const parts = [
+          p.brand && p.brand !== 'Various' ? p.brand : null,
+          p.subCat || null,
+          p.variantType || null,
+          p.size || null
+        ].filter(Boolean);
+        const subtitle = parts.length ? parts.join(' · ') : p.cat;
+
+        const locText = formatShortFn(p);
+        const locDisplay = locText && locText !== 'null' && locText !== 'undefined'
+          ? locText
+          : 'Location TBA';
+
         html += `
           <div class="prod-card" onclick="${onProductClickFn}(${p.id})" role="button" tabindex="0"
             onkeydown="if(event.key==='Enter')${onProductClickFn}(${p.id})">
             <div class="prod-info">
               <div class="prod-name">${p.name}</div>
-              <div class="prod-cat">${p.cat}</div>
+              <div class="prod-cat">${subtitle}</div>
             </div>
-            <span class="loc-badge">${formatShortFn(p)}</span>
+            <span class="loc-badge${locDisplay === 'Location TBA' ? ' loc-tba' : ''}">${locDisplay}</span>
           </div>`;
       });
     });
@@ -579,10 +593,31 @@ const UIRenderer = (function () {
 
   function openProductModal(product, formatFullFn) {
     const loc = formatFullFn(product);
+
     document.getElementById('mProdName').textContent = product.name;
-    document.getElementById('mCat').textContent = product.cat;
-    document.getElementById('mRack').textContent = loc.rack;
-    document.getElementById('mDetail').textContent = loc.detail;
+
+    // Build category line: Brand · SubCat
+    const catParts = [
+      product.brand && product.brand !== 'Various' ? product.brand : null,
+      product.subCat || product.cat
+    ].filter(Boolean);
+    document.getElementById('mCat').textContent = catParts.join(' · ');
+
+    document.getElementById('mRack').textContent = loc.rack || 'Not assigned';
+    document.getElementById('mDetail').textContent = loc.detail || '—';
+
+    // Update extended detail row if it exists in the modal
+    const mVariant = document.getElementById('mVariant');
+    if (mVariant) {
+      const variantParts = [
+        product.variantType || null,
+        product.size || null,
+        product.sellingUnit ? ('Unit: ' + product.sellingUnit) : null
+      ].filter(Boolean);
+      mVariant.textContent = variantParts.join(' · ') || '—';
+      mVariant.closest('.modal-variant-row') && (mVariant.closest('.modal-variant-row').style.display = variantParts.length ? '' : 'none');
+    }
+
     setModalQty(1);
 
     const modal = document.getElementById('modalWrap');
