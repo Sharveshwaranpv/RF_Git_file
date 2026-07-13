@@ -98,6 +98,46 @@
     .sidebar-logo-name { font-size: 14px; font-weight: 600; }
     .sidebar-logo-sub  { font-size: 11px; color: var(--text-3); margin-top: 1px; }
 
+    /* Custom Switch Styling */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 32px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: var(--border-md);
+      transition: .25s cubic-bezier(0.4, 0, 0.2, 1);
+      border-radius: 9px;
+    }
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 14px;
+      width: 14px;
+      left: 2px;
+      bottom: 2px;
+      background-color: #fff;
+      transition: .25s cubic-bezier(0.4, 0, 0.2, 1);
+      border-radius: 50%;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+    }
+    .switch input:checked + .slider {
+      background-color: var(--blue);
+    }
+    .switch input:checked + .slider:before {
+      transform: translateX(14px);
+    }
+
     .sidebar-scroll {
       flex: 1;
       overflow-y: auto;
@@ -297,6 +337,24 @@
       padding: 5px 11px;
       white-space: nowrap; letter-spacing: .08em;
       flex-shrink: 0;
+      
+      display: none;
+      opacity: 0;
+      transform: scale(0.92);
+    }
+    .show-locations .loc-badge {
+      display: inline-block;
+      animation: fadeInScale 0.2s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    }
+    @keyframes fadeInScale {
+      0% {
+        opacity: 0;
+        transform: scale(0.92);
+      }
+      100% {
+        opacity: 1;
+        transform: scale(1);
+      }
     }
     .loc-badge.sm { font-size: 11px; padding: 3px 8px; }
     .loc-badge.loc-tba {
@@ -1201,6 +1259,16 @@
         <i class="ti ti-package" aria-hidden="true"></i>
         Products
       </button>
+      <label class="sidebar-item" id="sidebarNavLocation" style="display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <i class="ti ti-map-pin" aria-hidden="true"></i>
+          <span>Location</span>
+        </div>
+        <div class="switch">
+          <input type="checkbox" id="locationToggle" onchange="window._toggleLocation(this.checked)" />
+          <span class="slider"></span>
+        </div>
+      </label>
     </div>
 
     <div class="sidebar-divider"></div>
@@ -1438,18 +1506,36 @@
       <div class="loc-card-detail" id="mDetail"></div>
     </div>
 
-    <div class="qty-row">
-      <span class="qty-label">Req Qty:</span>
-      <div class="qty-stepper lg">
-        <button type="button" class="qty-btn" onclick="window._stepModalQty(-1)" aria-label="Decrease quantity">−</button>
-        <input type="number" class="qty-value qty-input" id="mQtyValue" value="1" min="1" inputmode="numeric" aria-label="Quantity"
-          onclick="this.select()"
-          onkeydown="if(event.key==='ArrowUp'){event.preventDefault();this.value=Math.max(1,(parseInt(this.value)||1)+1);}
-            else if(event.key==='ArrowDown'){event.preventDefault();this.value=Math.max(1,(parseInt(this.value)||1)-1);}
-            else if(event.key==='Enter'){event.preventDefault();event.stopPropagation();window._modalQtyCommitAndAdd();}"
-          onblur="var v=parseInt(this.value)||0;if(v<1)this.value=1;" />
-        <button type="button" class="qty-btn" onclick="window._stepModalQty(1)" aria-label="Increase quantity">+</button>
+    <div class="qty-row" style="display:flex; align-items:center; gap:12px; margin-top:16px;">
+      <span class="qty-label" style="font-weight:600; font-size:14px; width:80px;">Req Qty:</span>
+      <div style="display:flex; align-items:center; gap:8px; flex:1;">
+        <div class="qty-stepper lg" style="flex:1;">
+          <button type="button" class="qty-btn" onclick="window._stepModalQty(-1)" aria-label="Decrease quantity">−</button>
+          <input type="number" class="qty-value qty-input" id="mQtyValue" value="1" min="1" inputmode="numeric" aria-label="Quantity"
+            onclick="this.select()"
+            onkeydown="if(event.key==='ArrowUp'){event.preventDefault();window._stepModalQty(1);}
+              else if(event.key==='ArrowDown'){event.preventDefault();window._stepModalQty(-1);}
+              else if(event.key==='Enter'){event.preventDefault();event.stopPropagation();window._modalQtyCommitAndAdd();}"
+            onblur="var v=parseFloat(this.value)||0; var m=parseFloat(this.min)||1; if(v<m)this.value=m; window._onModalQtyChange();"
+            oninput="window._onModalQtyChange();" />
+          <button type="button" class="qty-btn" onclick="window._stepModalQty(1)" aria-label="Increase quantity">+</button>
+        </div>
+        <select id="mUnitSelect" class="qty-unit-select" onchange="window._onModalUnitChange()" style="padding:6px 12px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; font-weight:500; height:38px; cursor:pointer; outline:none; display:inline-block;"></select>
       </div>
+    </div>
+
+    <div class="grade-row" id="mGradeRow" style="display:none; align-items:center; gap:12px; margin-top:12px;">
+      <span class="grade-label" style="font-weight:600; font-size:14px; width:80px;">Grade:</span>
+      <select id="mGradeSelect" class="qty-unit-select" style="flex:1; padding:6px 12px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; font-weight:500; height:38px; cursor:pointer; outline:none;">
+        <option value="4kg">4kg Thickness</option>
+        <option value="6kg">6kg Thickness</option>
+        <option value="8kg">8kg Thickness</option>
+        <option value="10kg">10kg Thickness</option>
+      </select>
+    </div>
+
+    <div class="modal-price-row" id="mPriceRow" style="margin-top:12px; padding:10px; background:var(--bg); border-radius:6px; font-size:13px; font-weight:600; text-align:center; color:var(--text); border:1px solid var(--border)">
+      <span id="mPriceDisplay">...</span>
     </div>
 
     <button class="btn-add-full" onclick="addToList()">

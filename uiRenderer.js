@@ -67,7 +67,7 @@ const UIRenderer = (function () {
 
   // ── PRODUCT SEARCH RESULTS ────────────────────────────────
 
-  function renderSearchResults(containerId, results, formatShortFn, onProductClickFn) {
+  function renderSearchResults(containerId, results, formatShortFn, onProductClickFn, showLocation = false) {
     const el = document.getElementById(containerId);
     if (!el) return;
 
@@ -216,6 +216,8 @@ const UIRenderer = (function () {
               </button>
             </div>`;
         } else {
+          const grandTotal = o.items.reduce((sum, item) => sum + (item.totalPrice || 0), 0);
+          o._grandTotal = grandTotal; // Cache for header access
           itemsHtml = `
             <table class="pick-table" style="width:100%; font-size:12px; margin-top:8px;">
               <thead>
@@ -223,39 +225,60 @@ const UIRenderer = (function () {
                   <th>Product</th>
                   <th>Location</th>
                   <th style="text-align:center">Req Qty</th>
+                  <th style="text-align:right">Total</th>
                   <th style="text-align:right">Action</th>
                 </tr>
               </thead>
               <tbody>
-                ${o.items.map(item => `
+                ${o.items.map(item => {
+                  const unitPrice = parseFloat(item.unitPrice) || 0;
+                  const totalPrice = parseFloat(item.totalPrice) || 0;
+                  const sym = Schema.UNITS[item.unit]?.symbol || item.unit;
+                  return `
                   <tr>
-                    <td class="pick-pname" style="font-weight:600;">${item.name}</td>
+                    <td class="pick-pname" style="font-weight:600;">
+                      <div>${item.name}${item.grade ? ` <span style="font-weight:normal;color:var(--text-3);font-size:10px;">(${item.grade})</span>` : ''}</div>
+                      <div style="font-size:10px; font-weight:normal; color:var(--text-3); margin-top:2px;">
+                        ₹${unitPrice.toFixed(2)}/${sym}
+                      </div>
+                    </td>
                     <td><span class="loc-badge sm">${formatShortFn ? formatShortFn(item) : ''}</span></td>
-                    <td class="pick-qty-cell" style="display:flex; justify-content:center;">
+                    <td class="pick-qty-cell" style="display:flex; justify-content:center; align-items:center; gap:6px;">
                       <div class="qty-stepper sm">
-                        <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${o.id}, ${item.productId}, -1)">-</button>
-                        <input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="width: 28px; font-size:11px; height:24px;" />
-                        <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${o.id}, ${item.productId}, 1)">+</button>
+                        <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', -1)">-</button>
+                        <input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="width: 32px; font-size:11px; height:24px;" />
+                        <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', 1)">+</button>
+                      </div>
+                      <span class="unit-label" style="font-size:11px; font-weight:600; color:var(--text-3); text-transform:lowercase;">${sym}</span>
+                    </td>
+                    <td style="text-align:right;">
+                      <div style="display:inline-flex; align-items:center; gap:2px; justify-content:flex-end;">
+                        <span style="font-size:10px; color:var(--text-3);">₹</span>
+                        <input type="number" step="0.01" min="0" value="${totalPrice.toFixed(2)}"
+                          style="width:65px; text-align:right; padding:2px 4px; border-radius:4px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-family:var(--mono); font-size:11px; outline:none;"
+                          onchange="window._onTotalPriceEdit(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value)"
+                          onclick="event.stopPropagation();" />
                       </div>
                     </td>
                     <td class="pick-action-cell" style="text-align:right;">
-                      <button class="del-btn" onclick="event.stopPropagation();window._removeItem(${o.id}, ${item.productId})" title="Remove item" style="padding:4px 8px;">
+                      <button class="del-btn" onclick="event.stopPropagation();window._removeItem(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}')" title="Remove item" style="padding:4px 8px;">
                         <i class="ti ti-trash" aria-hidden="true"></i>
                       </button>
                     </td>
-                  </tr>
-                `).join('')}
+                  </tr>`;
+                }).join('')}
               </tbody>
             </table>`;
         }
 
+        const grandTotal = o._grandTotal || 0;
         return `
           <div class="order-card${isExpanded ? ' expanded' : ''}" onclick="window._toggleOrderExpand(${o.id})" role="button" tabindex="0"
             onkeydown="if(event.key==='Enter')window._toggleOrderExpand(${o.id})">
             <div class="order-card-header">
               <div class="order-card-main">
                 <div class="order-card-name">${displayName}</div>
-                <div class="order-card-sub">Ref: ${o.ref} · ${o.items.length} product(s) · ${dateStr}</div>
+                <div class="order-card-sub">Ref: ${o.ref} · ${o.items.length} product(s) · Total: ₹${grandTotal.toFixed(2)} · ${dateStr}</div>
               </div>
               <div style="display:flex; align-items:center; gap:12px;">
                 <div class="status-dropdown-wrap" onclick="event.stopPropagation();window._toggleStatusDropdown(${o.id}, event)">
@@ -388,29 +411,48 @@ const UIRenderer = (function () {
               <th>Product</th>
               <th>Location</th>
               <th style="text-align:center">Req Qty</th>
+              <th style="text-align:right">Total</th>
               <th style="text-align:right">Action</th>
             </tr>
           </thead>
           <tbody>
-            ${order.items.map(item => `
+            ${order.items.map(item => {
+              const unitPrice = parseFloat(item.unitPrice) || 0;
+              const totalPrice = parseFloat(item.totalPrice) || 0;
+              const sym = Schema.UNITS[item.unit]?.symbol || item.unit;
+              return `
               <tr>
-                <td class="pick-pname">${item.name}</td>
+                <td class="pick-pname">
+                  <div>${item.name}${item.grade ? ` <span style="font-weight:normal;color:var(--text-3);font-size:10px;">(${item.grade})</span>` : ''}</div>
+                  <div style="font-size:10px; font-weight:normal; color:var(--text-3); margin-top:2px;">
+                    ₹${unitPrice.toFixed(2)}/${sym}
+                  </div>
+                </td>
                 <td><span class="loc-badge sm">${formatShortFn(item)}</span></td>
-                <td class="pick-qty-cell">
-                  ${renderQtyStepper({
-                    value: item.qty,
-                    size: 'sm',
-                    onDec: `window._stepItemQty(${order.id}, ${item.productId}, -1)`,
-                    onInc: `window._stepItemQty(${order.id}, ${item.productId}, 1)`,
-                  })}
+                <td class="pick-qty-cell" style="display:flex; justify-content:center; align-items:center; gap:6px;">
+                  <div class="qty-stepper sm">
+                    <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', -1)">-</button>
+                    <input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="width: 28px; font-size:11px; height:24px;" />
+                    <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', 1)">+</button>
+                  </div>
+                  <span class="unit-label" style="font-size:11px; font-weight:600; color:var(--text-3); text-transform:lowercase;">${sym}</span>
+                </td>
+                <td style="text-align:right;">
+                  <div style="display:inline-flex; align-items:center; gap:2px; justify-content:flex-end;">
+                    <span style="font-size:10px; color:var(--text-3);">₹</span>
+                    <input type="number" step="0.01" min="0" value="${totalPrice.toFixed(2)}"
+                      style="width:60px; text-align:right; padding:2px 4px; border-radius:4px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-family:var(--mono); font-size:11px; outline:none;"
+                      onchange="window._onTotalPriceEdit(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value)"
+                      onclick="event.stopPropagation();" />
+                  </div>
                 </td>
                 <td class="pick-action-cell">
-                  <button class="del-btn" onclick="event.stopPropagation();window._removeItem(${order.id}, ${item.productId})" title="Remove item">
+                  <button class="del-btn" onclick="event.stopPropagation();window._removeItem(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}')" title="Remove item">
                     <i class="ti ti-trash" aria-hidden="true"></i>
                   </button>
                 </td>
-              </tr>
-            `).join('')}
+              </tr>`;
+            }).join('')}
           </tbody>
         </table>`;
     }
@@ -749,13 +791,47 @@ const UIRenderer = (function () {
     if (mVariant) {
       const variantParts = [
         product.variantType || null,
-        product.sellingUnit ? ('Unit: ' + product.sellingUnit) : null
+        product.gst ? ('GST: ' + product.gst + '%') : null,
+        product.supplier ? ('Supplier: ' + product.supplier) : null
       ].filter(Boolean);
       mVariant.textContent = variantParts.join(' · ') || '—';
       mVariant.closest('.modal-variant-row') && (mVariant.closest('.modal-variant-row').style.display = variantParts.length ? '' : 'none');
     }
 
-    setModalQty(1);
+    // Populate units select dropdown
+    const unitSelect = document.getElementById('mUnitSelect');
+    if (unitSelect) {
+      unitSelect.innerHTML = (product.allowedUnits || []).map(u => 
+        `<option value="${u.unitId}">${u.label}</option>`
+      ).join('');
+      
+      const defUnit = (product.allowedUnits || []).find(u => u.isDefault) || (product.allowedUnits || [])[0];
+      if (defUnit) {
+        unitSelect.value = defUnit.unitId;
+        const input = document.getElementById('mQtyValue');
+        if (input) {
+          input.value = defUnit.minQty || 1;
+          input.min = defUnit.minQty || 1;
+          input.step = defUnit.step || 1;
+        }
+      }
+      
+      // Always show unit dropdown
+      unitSelect.style.display = 'inline-block';
+    }
+
+    const gradeRow = document.getElementById('mGradeRow');
+    if (gradeRow) {
+      const isPlumbing = product.cat === 'Plumbing';
+      gradeRow.style.display = isPlumbing ? 'flex' : 'none';
+      const gradeSelect = document.getElementById('mGradeSelect');
+      if (gradeSelect) gradeSelect.value = '4kg';
+    }
+
+    // Initialize pricing display
+    if (window._onModalQtyChange) {
+      window._onModalQtyChange();
+    }
 
     if (window._resetOrderChosenForSession) {
       window._resetOrderChosenForSession();
@@ -841,9 +917,9 @@ const UIRenderer = (function () {
 
     body.innerHTML = pickingList.items.map(item => `
       <tr>
-        <td class="pick-pname">${item.name}</td>
+        <td class="pick-pname">${item.name}${item.grade ? ` (${item.grade})` : ''}</td>
         <td><span class="loc-badge sm">${formatShortFn(item)}</span></td>
-        <td class="pick-qty-cell">${item.qty}</td>
+        <td class="pick-qty-cell">${item.qty} ${Schema.UNITS[item.unit]?.symbol || item.unit}</td>
         <td class="pick-action-cell">—</td>
       </tr>
     `).join('');

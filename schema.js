@@ -55,14 +55,16 @@ const Schema = (function () {
   // ── Product ───────────────────────────────────────────────
   // Identity only. No stock, no purchase price, no sales history.
 
-  function Product({ id, name, slug, description = '', brandId = null, categoryId = null, keywords = [], barcode = null, defaultSellingUnit = 'piece', variantSchema = [], isActive = true, createdAt, updatedAt }) {
+  function Product({ id, name, slug, description = '', brandId = null, categoryId = null, keywords = [], barcode = null, allowedUnits = [], sellingMethod = 'piece', variantSchema = [], isActive = true, createdAt, updatedAt, ...extra }) {
     return {
       id, name, slug, description, brandId, categoryId, keywords, barcode,
-      defaultSellingUnit,
+      allowedUnits,
+      sellingMethod,
       variantSchema,
       isActive,
       createdAt: createdAt || Timestamp(),
-      updatedAt: updatedAt || Timestamp()
+      updatedAt: updatedAt || Timestamp(),
+      ...extra
     };
   }
 
@@ -202,13 +204,34 @@ const Schema = (function () {
 
   // ── Order Item ────────────────────────────────────────────
 
-  function OrderItem({ productId, variantId = null, name, sku = null, locationId = null, rack = null, row = null, col = null, qty = 1, unit = 'piece', unitPrice = null, totalPrice = null }) {
+  function OrderItem({ productId, variantId = null, name, sku = null, locationId = null, rack = null, row = null, col = null, qty = 1, unit = 'piece', grade = null, unitPrice = null, totalPrice = null }) {
     return {
       productId, variantId, name, sku,
       locationId, rack, row, col,
-      qty, unit, unitPrice, totalPrice
+      qty, unit, grade, unitPrice, totalPrice
     };
   }
+
+  const UNITS = {
+    piece:    { id: 'piece',    label: 'Piece',    type: 'count', symbol: 'pc' },
+    gram:     { id: 'gram',     label: 'Gram',      type: 'weight', symbol: 'g' },
+    kilogram: { id: 'kilogram', label: 'Kilogram',  type: 'weight', symbol: 'kg' },
+    meter:    { id: 'meter',    label: 'Meter',     type: 'length', symbol: 'm' },
+    foot:     { id: 'foot',     label: 'Foot',      type: 'length', symbol: 'ft' },
+    coil:     { id: 'coil',     label: 'Coil',      type: 'count',  symbol: 'coil' },
+    ml:       { id: 'ml',       label: 'Millilitre', type: 'volume', symbol: 'ml' },
+    liter:    { id: 'liter',    label: 'Litre',     type: 'volume', symbol: 'L' },
+    can:      { id: 'can',      label: 'Can',       type: 'count',  symbol: 'can' },
+    bottle:   { id: 'bottle',   label: 'Bottle',    type: 'count',  symbol: 'bot' },
+    roll:     { id: 'roll',     label: 'Roll',      type: 'count',  symbol: 'roll' },
+    sheet:    { id: 'sheet',    label: 'Sheet',     type: 'count',  symbol: 'sheet' },
+    pack:     { id: 'pack',     label: 'Pack',      type: 'count',  symbol: 'pack' },
+    box:      { id: 'box',      label: 'Box',       type: 'count',  symbol: 'box' },
+    tube:     { id: 'tube',     label: 'Tube',      type: 'count',  symbol: 'tube' },
+    set:      { id: 'set',      label: 'Set',       type: 'count',  symbol: 'set' },
+    pair:     { id: 'pair',     label: 'Pair',      type: 'count',  symbol: 'pair' },
+    bundle:   { id: 'bundle',   label: 'Bundle',    type: 'count',  symbol: 'bundle' }
+  };
 
   // ── PUBLIC API ────────────────────────────────────────────
   return {
@@ -227,6 +250,7 @@ const Schema = (function () {
     User,
     StoreSettings,
     OrderItem,
+    UNITS,
 
     // Enums for reference
     PURCHASE_STATUS: ['draft', 'ordered', 'received', 'cancelled'],

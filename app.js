@@ -18,6 +18,7 @@ let orderChosenForSession = false; // Tracks if order was selected/created durin
 let workspaceCollapsed = localStorage.getItem('workspaceCollapsed') === 'true'; // Collapse/expand state of the Order Workspace sidebar
 let itemsCollapsed = false; // Accordion state for active order items list
 let expandedOrderId = null; // ID of the inline expanded order card in the Customer Orders list
+let showLocation = localStorage.getItem('showLocation') === 'true'; // Toggle for showing rack location in product list
 
 // Scroll memory per view
 const scrollMemory = {
@@ -214,6 +215,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   showProductSearch();
+  initLocationToggle();
   console.log('[RackFinder] Phase 2.1 initialized. Active orders:', OrderManager.getAllOrders().length,
     'History:', OrderManager.getCompletedOrders().length,
     'Trash:', OrderManager.getTrashOrders().length);
@@ -346,6 +348,26 @@ window._setProductSubcategory = function (subcat) {
   if (window.innerWidth <= 768) closeSidebar();
 };
 
+window._toggleLocation = function (checked) {
+  showLocation = checked;
+  localStorage.setItem('showLocation', checked);
+  
+  const resultsEl = document.getElementById('productSearchResults');
+  if (resultsEl) {
+    resultsEl.classList.toggle('show-locations', checked);
+  }
+};
+
+function initLocationToggle() {
+  const cb = document.getElementById('locationToggle');
+  if (cb) cb.checked = showLocation;
+  
+  const resultsEl = document.getElementById('productSearchResults');
+  if (resultsEl) {
+    resultsEl.classList.toggle('show-locations', showLocation);
+  }
+}
+
 function renderProductSearchResults() {
   const resultsEl = document.getElementById('productSearchResults');
   if (!resultsEl) return;
@@ -358,7 +380,7 @@ function renderProductSearchResults() {
     results = sortProductsByPriority(results);
   }
 
-  UIRenderer.renderSearchResults('productSearchResults', results, SearchManager.formatShort, 'window._selectProductForQuickView');
+  UIRenderer.renderSearchResults('productSearchResults', results, SearchManager.formatShort, 'window._selectProductForQuickView', showLocation);
 }
 
 // Sort products by priority: recently ordered first, then by category popularity
@@ -466,8 +488,12 @@ window._closeOrderSelector = function () {
 function addProductToActiveOrder(orderId) {
   if (!selectedProduct) return;
   const qty = UIRenderer.getModalQty();
+  const unitSelect = document.getElementById('mUnitSelect');
+  const unitId = unitSelect ? unitSelect.value : 'piece';
+  const gradeEl = document.getElementById('mGradeSelect');
+  const grade = (selectedProduct.cat === 'Plumbing' && gradeEl) ? gradeEl.value : null;
   
-  const result = OrderManager.addItem(orderId, selectedProduct, qty);
+  const result = OrderManager.addItem(orderId, selectedProduct, qty, unitId, grade);
   storage.saveAll(OrderManager.toJSON());
 
   const order = OrderManager.getOrder(orderId);
@@ -613,19 +639,41 @@ function renderOrderWorkspace() {
       `;
     } else {
       itemsListEl.innerHTML = items.map(item => {
+        const unitPrice = parseFloat(item.unitPrice) || 0;
+        const totalPrice = parseFloat(item.totalPrice) || 0;
+        const sym = Schema.UNITS[item.unit]?.symbol || item.unit;
         return `
-          <div class="order-workspace-item-card">
-            <div class="order-workspace-item-info">
-              <div class="order-workspace-item-name">${item.name}</div>
-              <button class="order-workspace-item-remove" onclick="event.stopPropagation(); window._wsRemoveItem(${order.id}, ${item.productId})" aria-label="Remove item">
-                <i class="ti ti-trash" aria-hidden="true"></i>
+          <div class="order-workspace-item-card" style="padding: 10px; border-bottom: 1px solid var(--border-light); display: flex; flex-direction: column; gap: 8px;">
+            <div class="order-workspace-item-info" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+              <div class="order-workspace-item-name" style="font-weight: 600; font-size: 13px; color: var(--text);">
+                ${item.name}${item.grade ? ` <span style="font-weight: normal; color: var(--text-3); font-size: 11px;">(${item.grade})</span>` : ''}
+                <div style="font-size: 10px; font-weight: normal; color: var(--text-3); margin-top: 2px;">
+                  ₹${unitPrice.toFixed(2)}/${sym}
+                </div>
+              </div>
+              <button class="order-workspace-item-remove" onclick="event.stopPropagation(); window._wsRemoveItem(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}')" aria-label="Remove item" style="background: transparent; border: none; color: var(--text-3); cursor: pointer; padding: 4px; border-radius: 4px; transition: color 0.15s, background 0.15s;">
+                <i class="ti ti-trash" aria-hidden="true" style="font-size: 14px;"></i>
               </button>
             </div>
-            <div class="order-workspace-item-actions">
-              <div class="qty-stepper sm">
-                <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._wsStepItemQty(${order.id}, ${item.productId}, -1)">-</button>
-                <input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="width: 32px; font-size: 12px; height: 28px;" />
-                <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._wsStepItemQty(${order.id}, ${item.productId}, 1)">+</button>
+            
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <div style="display: flex; align-items: center; gap: 4px;">
+                <div class="qty-stepper sm">
+                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._wsStepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', -1)">-</button>
+                  <input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="width: 28px; font-size: 11px; height: 24px;" />
+                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._wsStepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', 1)">+</button>
+                </div>
+                <span class="unit-label" style="font-size: 11px; font-weight: 600; color: var(--text-3); text-transform: lowercase;">${sym}</span>
+              </div>
+              
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <div style="display: inline-flex; align-items: center; gap: 2px;">
+                  <span style="font-size: 10px; color: var(--text-3);">Total: ₹</span>
+                  <input type="number" step="0.01" min="0" value="${totalPrice.toFixed(2)}"
+                    style="width: 60px; text-align: right; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--border-md); background: var(--surface); color: var(--text); font-family: var(--mono); font-size: 11px; outline: none; height: 24px;"
+                    onchange="window._onTotalPriceEdit(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value)"
+                    onclick="event.stopPropagation();" />
+                </div>
               </div>
             </div>
           </div>
@@ -726,14 +774,32 @@ window._wsCreateNewOrder = function () {
   renderProductSearchResults();
 };
 
-window._wsRemoveItem = function (orderId, productId) {
-  removeItem(orderId, productId);
+window._wsRemoveItem = function (orderId, productId, unitId, grade) {
+  removeItem(orderId, productId, unitId, grade);
   renderOrderWorkspace();
 };
 
-window._wsStepItemQty = function (orderId, productId, delta) {
-  stepItemQty(orderId, productId, delta);
+window._wsStepItemQty = function (orderId, productId, unitId, grade, delta) {
+  stepItemQty(orderId, productId, unitId, grade, delta);
   renderOrderWorkspace();
+};
+
+window._onTotalPriceEdit = function (orderId, productId, unitId, grade, newTotalPrice) {
+  const activeGrade = grade || null;
+  const updated = OrderManager.updateItemTotalPrice(orderId, productId, unitId, activeGrade, newTotalPrice);
+  if (updated) {
+    storage.saveAll(OrderManager.toJSON());
+    renderOrderSearchResults();
+    renderOrderWorkspace();
+    
+    const order = OrderManager.getOrder(orderId);
+    if (order && currentView === 'orderDetailView') {
+      UIRenderer.renderOrderDetail(order, OrderManager.getStatusConfig, SearchManager.formatShort);
+    } else if (currentView === 'ordersListView') {
+      showOrdersList();
+    }
+    refreshPickingListIfVisible();
+  }
 };
 
 window._wsCheckout = function () {
@@ -1295,6 +1361,10 @@ function handleAddToOrder() {
   if (!selectedProduct) return;
 
   const qty = UIRenderer.getModalQty();
+  const unitSelect = document.getElementById('mUnitSelect');
+  const unitId = unitSelect ? unitSelect.value : 'piece';
+  const gradeEl = document.getElementById('mGradeSelect');
+  const grade = (selectedProduct.cat === 'Plumbing' && gradeEl) ? gradeEl.value : null;
   const order = OrderManager.getCurrentOrder();
   
   if (!order) {
@@ -1307,7 +1377,7 @@ function handleAddToOrder() {
     return;
   }
 
-  const result = OrderManager.addItem(order.id, selectedProduct, qty);
+  const result = OrderManager.addItem(order.id, selectedProduct, qty, unitId, grade);
   storage.saveAll(OrderManager.toJSON());
 
   const name = order.customerName || 'Walk-in';
@@ -1326,18 +1396,24 @@ window.addToList = handleAddToOrder;
 
 // ── ITEM MANAGEMENT ───────────────────────────────────────
 
-function stepItemQty(orderId, productId, delta) {
+function stepItemQty(orderId, productId, unitId, grade, delta) {
+  const activeGrade = grade || null;
   const order = OrderManager.getOrder(orderId);
-  const item = order?.items.find(i => i.productId === productId);
+  const item = order?.items.find(i => i.productId === productId && i.unit === unitId && i.grade === activeGrade);
   if (!item) return;
 
-  const newQty = item.qty + delta;
-  if (newQty < 1) {
-    removeItem(orderId, productId);
+  const p = ProductService.getProduct(productId);
+  const uConf = p ? p.allowedUnits.find(u => u.unitId === unitId) : null;
+  const stepVal = uConf ? (uConf.step || 1) : 1;
+  const minQty = uConf ? (uConf.minQty || 1) : 1;
+
+  const newQty = item.qty + (delta * stepVal);
+  if (newQty < minQty) {
+    removeItem(orderId, productId, unitId, activeGrade);
     return;
   }
 
-  OrderManager.updateItemQty(orderId, productId, newQty);
+  OrderManager.updateItemQty(orderId, productId, unitId, activeGrade, newQty);
   storage.saveAll(OrderManager.toJSON());
 
   renderOrderSearchResults();
@@ -1354,12 +1430,13 @@ function stepItemQty(orderId, productId, delta) {
 
 window._stepItemQty = stepItemQty;
 
-function removeItem(orderId, productId) {
+function removeItem(orderId, productId, unitId, grade) {
+  const activeGrade = grade || null;
   const order = OrderManager.getOrder(orderId);
-  const item = order?.items.find(i => i.productId === productId);
+  const item = order?.items.find(i => i.productId === productId && i.unit === unitId && i.grade === activeGrade);
   const name = item ? item.name : 'Item';
 
-  OrderManager.removeItem(orderId, productId);
+  OrderManager.removeItem(orderId, productId, unitId, activeGrade);
   storage.saveAll(OrderManager.toJSON());
   UIRenderer.showToast(`Removed: ${name}`);
 
@@ -1490,14 +1567,28 @@ function _doExportOrderPDF(orderId) {
     dateStyle: 'medium', timeStyle: 'short'
   });
 
-  const rows = order.items.map((p, i) => `
-    <tr>
-      <td>${i + 1}</td>
-      <td><strong>${p.name}</strong></td>
-      <td>${SearchManager.formatShort(p)}</td>
-      <td>${p.qty}</td>
-    </tr>`
-  ).join('');
+  const rows = order.items.map((p, i) => {
+    const unitPrice = parseFloat(p.unitPrice) || 0;
+    const totalPrice = parseFloat(p.totalPrice) || 0;
+    const sym = Schema.UNITS[p.unit]?.symbol || p.unit;
+    const priceText = p.unit === 'piece' ? `₹${unitPrice.toFixed(2)}` : `₹${unitPrice.toFixed(2)}/${sym}`;
+    return `
+      <tr>
+        <td style="text-align:center">${i + 1}</td>
+        <td><strong>${p.name}${p.grade ? ` (${p.grade})` : ''}</strong></td>
+        <td style="font-family:monospace; font-size:12px;">${SearchManager.formatShort(p) || '—'}</td>
+        <td style="text-align:center; font-weight:600;">${p.qty} ${sym}</td>
+        <td style="text-align:right;">${priceText}</td>
+        <td style="text-align:right; font-weight:600;">₹${totalPrice.toFixed(2)}</td>
+      </tr>`;
+  }).join('');
+
+  const grandTotal = order.items.reduce((sum, item) => sum + (item.totalPrice || 0), 0);
+  const totalRow = `
+    <tr style="background:#f8fafc; font-weight:bold;">
+      <td colspan="5" style="text-align:right; border-top:2px solid #1c2b3a; padding: 10px; font-size:14px;">Total Amount:</td>
+      <td style="text-align:right; border-top:2px solid #1c2b3a; padding: 10px; font-size:14px; font-family:monospace;">₹${grandTotal.toFixed(2)}</td>
+    </tr>`;
 
   const phoneRow = order.phone ? `<div style="margin-top:4px;font-size:13px;color:#555">Phone: ${order.phone}</div>` : '';
   const notesRow = order.notes ? `<div style="margin-top:4px;font-size:13px;color:#555;font-style:italic">Notes: ${order.notes}</div>` : '';
@@ -1509,7 +1600,13 @@ function _doExportOrderPDF(orderId) {
 <head>
   <meta charset="UTF-8">
   <title>Order ${order.ref} — ${displayName}</title>
-  <style>${PDF_TABLE_CSS}</style>
+  <style>
+    ${PDF_TABLE_CSS}
+    /* Override table headers */
+    th { text-align: left; }
+    th:nth-child(5), td:nth-child(5) { text-align: right; }
+    th:nth-child(6), td:nth-child(6) { text-align: right; }
+  </style>
 </head>
 <body>
   <div class="header">
@@ -1527,13 +1624,18 @@ function _doExportOrderPDF(orderId) {
   <table>
     <thead>
       <tr>
-        <th>#</th>
+        <th style="text-align:center">#</th>
         <th>Product Name</th>
         <th>Location</th>
-        <th>Req Qty</th>
+        <th style="text-align:center">Req Qty</th>
+        <th style="text-align:right">Rate</th>
+        <th style="text-align:right">Total</th>
       </tr>
     </thead>
-    <tbody>${rows}</tbody>
+    <tbody>
+      ${rows}
+      ${totalRow}
+    </tbody>
   </table>
   <div class="footer">RackFinder — Hardware Store Operations</div>
   <div class="no-print">
@@ -1555,14 +1657,16 @@ function exportPickingListPDF() {
     return;
   }
 
-  const rows = pl.items.map((p, i) => `
-    <tr>
-      <td>${i + 1}</td>
-      <td><strong>${p.name}</strong></td>
-      <td>${SearchManager.formatShort(p)}</td>
-      <td>${p.qty}</td>
-    </tr>`
-  ).join('');
+  const rows = pl.items.map((p, i) => {
+    const sym = Schema.UNITS[p.unit]?.symbol || p.unit;
+    return `
+      <tr>
+        <td>${i + 1}</td>
+        <td><strong>${p.name}${p.grade ? ` (${p.grade})` : ''}</strong></td>
+        <td>${SearchManager.formatShort(p) || '—'}</td>
+        <td>${p.qty} ${sym}</td>
+      </tr>`;
+  }).join('');
 
   const now = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
   const displayName = pl.customerName || 'Walk-in';
@@ -1626,11 +1730,68 @@ function closeNewOrderModalBtn() {
 }
 
 function stepModalQty(delta) {
-  const current = UIRenderer.getModalQty();
-  UIRenderer.setModalQty(current + delta);
+  const el = document.getElementById('mQtyValue');
+  if (!el) return;
+  const current = parseFloat(el.value) || 0;
+  const step = parseFloat(el.step) || 1;
+  const min = parseFloat(el.min) || 1;
+  
+  const newVal = Math.max(min, current + (delta * step));
+  el.value = newVal;
+  
+  if (window._onModalQtyChange) {
+    window._onModalQtyChange();
+  }
 }
 
 window._stepModalQty = stepModalQty;
+
+window._onModalQtyChange = function () {
+  if (!selectedProduct) return;
+  const qtyEl = document.getElementById('mQtyValue');
+  const unitSelect = document.getElementById('mUnitSelect');
+  const priceDisplay = document.getElementById('mPriceDisplay');
+  if (!qtyEl || !unitSelect || !priceDisplay) return;
+
+  const qty = parseFloat(qtyEl.value) || 0;
+  const unitId = unitSelect.value || 'piece';
+  
+  const calc = ProductService.calculateLineItem(selectedProduct.id, qty, unitId);
+  if (calc) {
+    priceDisplay.textContent = calc.displayText;
+  } else {
+    priceDisplay.textContent = '...';
+  }
+};
+
+window._onModalUnitChange = function () {
+  if (!selectedProduct) return;
+  const unitSelect = document.getElementById('mUnitSelect');
+  const qtyEl = document.getElementById('mQtyValue');
+  if (!unitSelect || !qtyEl) return;
+
+  const unitId = unitSelect.value || 'piece';
+  const units = selectedProduct.allowedUnits || [];
+  const unitConf = units.find(u => u.unitId === unitId);
+  if (unitConf) {
+    qtyEl.min = unitConf.minQty || 1;
+    qtyEl.step = unitConf.step || 1;
+    const current = parseFloat(qtyEl.value) || 0;
+    if (current < unitConf.minQty) {
+      qtyEl.value = unitConf.minQty;
+    } else {
+      // Snap value to nearest step interval
+      const step = unitConf.step || 1;
+      const min = unitConf.minQty || 1;
+      const steps = Math.round((current - min) / step);
+      qtyEl.value = min + (steps * step);
+    }
+  }
+  
+  if (window._onModalQtyChange) {
+    window._onModalQtyChange();
+  }
+};
 
 // ── EDITABLE QTY HANDLERS (order detail stepper) ──────────
 
@@ -1641,20 +1802,20 @@ window._onQtyInputCommit = function (input) {
   const safe = isNaN(raw) || raw < 1 ? 1 : raw;
   input.value = safe;
 
-  // Resolve orderId and productId from sibling buttons' onclick attributes
   const stepper = input.closest('.qty-stepper');
   if (!stepper) return;
   const decBtn = stepper.querySelector('.qty-btn');
   if (!decBtn) return;
 
-  // onclick is e.g. "event.stopPropagation();window._stepItemQty(3, 12, -1)"
-  const match = decBtn.getAttribute('onclick').match(/_stepItemQty\((\d+),\s*(\d+)/);
+  const match = decBtn.getAttribute('onclick').match(/_stepItemQty\((\d+),\s*(\d+),\s*'([^']*)',\s*'([^']*)'/);
   if (!match) return;
 
   const orderId = parseInt(match[1], 10);
   const productId = parseInt(match[2], 10);
+  const unitId = match[3];
+  const grade = match[4] || null;
 
-  OrderManager.updateItemQty(orderId, productId, safe);
+  OrderManager.updateItemQty(orderId, productId, unitId, grade, safe);
   storage.saveAll(OrderManager.toJSON());
   refreshPickingListIfVisible();
 };
@@ -1663,14 +1824,13 @@ window._onQtyInputCommit = function (input) {
 window._onQtyInputBlur = function (input) {
   const raw = parseInt(input.value, 10);
   if (isNaN(raw) || raw < 1) {
-    // Recover from OrderManager
     const stepper = input.closest('.qty-stepper');
     const decBtn = stepper ? stepper.querySelector('.qty-btn') : null;
     if (decBtn) {
-      const match = decBtn.getAttribute('onclick').match(/_stepItemQty\((\d+),\s*(\d+)/);
+      const match = decBtn.getAttribute('onclick').match(/_stepItemQty\((\d+),\s*(\d+),\s*'([^']*)',\s*'([^']*)'/);
       if (match) {
         const order = OrderManager.getOrder(parseInt(match[1], 10));
-        const item = order?.items.find(i => i.productId === parseInt(match[2], 10));
+        const item = order?.items.find(i => i.productId === parseInt(match[2], 10) && i.unit === match[3] && i.grade === (match[4] || null));
         input.value = item ? item.qty : 1;
         return;
       }

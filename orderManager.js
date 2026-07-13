@@ -49,6 +49,36 @@ const OrderManager = (function () {
     completedOrders = data.completedOrders || [];
     trashOrders = data.trashOrders || [];
 
+    // Sanitize order items (set default units/pricing/grade if missing)
+    const sanitizeItems = (orderList) => {
+      for (const order of orderList) {
+        if (!order.items) order.items = [];
+        for (const item of order.items) {
+          if (!item.unit) {
+            item.unit = 'piece';
+            item.unitLabel = 'Piece';
+          }
+          if (item.grade === undefined) {
+            item.grade = null;
+          }
+          if (item.unitPrice === undefined || item.unitPrice === null) {
+            const calc = ProductService.calculateLineItem(item.productId, item.qty, item.unit);
+            if (calc) {
+              item.unitPrice = calc.unitPrice;
+              item.totalPrice = calc.totalPrice;
+            } else {
+              item.unitPrice = 0;
+              item.totalPrice = 0;
+            }
+          }
+        }
+      }
+    };
+
+    sanitizeItems(orders);
+    sanitizeItems(completedOrders);
+    sanitizeItems(trashOrders);
+
     // Compute nextId from all collections
     const allIds = [
       ...orders.map(o => o.id),
@@ -324,42 +354,92 @@ const OrderManager = (function () {
 
   // ── ITEMS ─────────────────────────────────────────────────
 
-  function addItem(orderId, product, qty = 1) {
+  function addItem(orderId, product, qty = 1, unitId = null, grade = null) {
     const order = getOrder(orderId);
     if (!order) return null;
 
-    const existing = order.items.find(i => i.productId === product.id);
+    const p = ProductService.getProduct(product.id);
+    const units = p ? p.allowedUnits || [] : [];
+    const defaultUnitId = units.find(u => u.isDefault)?.unitId || units[0]?.unitId || 'piece';
+    const activeUnitId = unitId || defaultUnitId;
+    const activeGrade = grade || null;
+
+    const existing = order.items.find(i => i.productId === product.id && i.unit === activeUnitId && i.grade === activeGrade);
     if (existing) {
       existing.qty += qty;
+      existing.totalPrice = existing.qty * (existing.unitPrice || 0);
       return { action: 'updated', item: existing };
     }
 
+    const calc = ProductService.calculateLineItem(product.id, qty, activeUnitId);
     const item = {
       productId: product.id,
       name: product.name,
-      cat: product.cat,
-      rack: product.rack,
-      row: product.row,
-      col: product.col,
-      qty: qty
+      cat: product.cat || (p ? p._cat : ''),
+      rack: product.rack || (p ? p._rack : null),
+      row: product.row || (p ? p._row : null),
+      col: product.col || (p ? p._col : null),
+      qty: qty,
+      unit: activeUnitId,
+      unitLabel: calc ? calc.unitLabel : activeUnitId,
+      grade: activeGrade,
+      unitPrice: calc ? calc.unitPrice : 0,
+      totalPrice: calc ? calc.totalPrice : 0,
+      // Backward compatibility fields
+      variantId: null,
+      sku: null,
+      locationId: null
     };
     order.items.push(item);
     return { action: 'added', item };
   }
 
-  function updateItemQty(orderId, productId, qty) {
+  function updateItemQty(orderId, productId, unitId, grade, qty) {
     const order = getOrder(orderId);
     if (!order) return false;
-    const item = order.items.find(i => i.productId === productId);
+    const activeGrade = grade || null;
+    const item = order.items.find(i => i.productId === productId && i.unit === unitId && i.grade === activeGrade);
     if (!item) return false;
     item.qty = Math.max(1, parseInt(qty) || 1);
+    item.totalPrice = item.qty * (item.unitPrice || 0);
     return true;
   }
 
-  function removeItem(orderId, productId) {
+  function updateItemPrice(orderId, productId, unitId, grade, newPrice) {
     const order = getOrder(orderId);
     if (!order) return false;
-    const idx = order.items.findIndex(i => i.productId === productId);
+    const activeGrade = grade || null;
+    const item = order.items.find(i => i.productId === productId && i.unit === unitId && i.grade === activeGrade);
+    if (!item) return false;
+    const val = parseFloat(newPrice);
+    if (!isNaN(val) && val >= 0) {
+      item.unitPrice = val;
+      item.totalPrice = item.qty * val;
+      return true;
+    }
+    return false;
+  }
+
+  function updateItemTotalPrice(orderId, productId, unitId, grade, newTotalPrice) {
+    const order = getOrder(orderId);
+    if (!order) return false;
+    const activeGrade = grade || null;
+    const item = order.items.find(i => i.productId === productId && i.unit === unitId && i.grade === activeGrade);
+    if (!item) return false;
+    const val = parseFloat(newTotalPrice);
+    if (!isNaN(val) && val >= 0) {
+      item.totalPrice = val;
+      item.unitPrice = item.qty > 0 ? (val / item.qty) : 0;
+      return true;
+    }
+    return false;
+  }
+
+  function removeItem(orderId, productId, unitId, grade) {
+    const order = getOrder(orderId);
+    if (!order) return false;
+    const activeGrade = grade || null;
+    const idx = order.items.findIndex(i => i.productId === productId && i.unit === unitId && i.grade === activeGrade);
     if (idx === -1) return false;
     order.items.splice(idx, 1);
     return true;
@@ -453,6 +533,8 @@ const OrderManager = (function () {
     getStatusConfig,
     addItem,
     updateItemQty,
+    updateItemPrice,
+    updateItemTotalPrice,
     removeItem,
     clearItems,
     generatePickingList,

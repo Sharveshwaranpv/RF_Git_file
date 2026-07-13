@@ -233,6 +233,292 @@ const ProductService = (function () {
       .replace(/^_+|_+$/g, '');
   }
 
+  function migrateLegacyProducts(rawDb) {
+    if (!rawDb || !Array.isArray(rawDb)) return [];
+    
+    const groups = new Map();
+    for (const raw of rawDb) {
+      const key = `${raw.name.trim()}||${raw.brand || 'Generic'}||${raw.type || ''}`;
+      if (!groups.has(key)) {
+        groups.set(key, []);
+      }
+      groups.get(key).push(raw);
+    }
+    
+    const mergedList = [];
+    for (const [key, items] of groups.entries()) {
+      const primary = items[0];
+      const allowedUnits = [];
+      
+      for (const item of items) {
+        let uStr = (item.unit || 'Piece').trim().toLowerCase();
+        let unitId = 'piece';
+        if (uStr === 'piece' || uStr === 'pc') unitId = 'piece';
+        else if (uStr === 'gram' || uStr === 'gm' || uStr === 'g') unitId = 'gram';
+        else if (uStr === 'kilogram' || uStr === 'kg') unitId = 'kilogram';
+        else if (uStr === 'meter' || uStr === 'm') unitId = 'meter';
+        else if (uStr === 'foot' || uStr === 'ft') unitId = 'foot';
+        else if (uStr === 'coil') unitId = 'coil';
+        else if (uStr === 'ml' || uStr === 'millilitre') unitId = 'ml';
+        else if (uStr === 'liter' || uStr === 'litre' || uStr === 'l') unitId = 'liter';
+        else if (uStr === 'can') unitId = 'can';
+        else if (uStr === 'bottle' || uStr === 'bot') unitId = 'bottle';
+        else if (uStr === 'roll') unitId = 'roll';
+        else if (uStr === 'sheet') unitId = 'sheet';
+        else if (uStr === 'pack') unitId = 'pack';
+        else if (uStr === 'box') unitId = 'box';
+        else if (uStr === 'tube') unitId = 'tube';
+        else if (uStr === 'set') unitId = 'set';
+        else if (uStr === 'pair') unitId = 'pair';
+        else if (uStr === 'bundle') unitId = 'bundle';
+        else unitId = uStr; // fallback
+        
+        // Skip duplicate unitId definitions for the same product group
+        if (allowedUnits.some(au => au.unitId === unitId)) continue;
+        
+        const priceVal = parseFloat(item.sellingPrice) || 0;
+        
+        const uConf = {
+          unitId: unitId,
+          label: item.unit || 'Piece',
+          baseUnit: unitId,
+          baseFactor: 1,
+          price: priceVal,
+          step: 1,
+          minQty: 1,
+          maxQty: null,
+          isDefault: false
+        };
+        
+        // Heuristic refinements for standard units
+        if (unitId === 'piece') {
+          uConf.baseUnit = 'piece';
+          uConf.baseFactor = 1;
+          uConf.step = 1;
+          uConf.minQty = 1;
+        } else if (unitId === 'gram') {
+          uConf.baseUnit = 'gram';
+          uConf.baseFactor = 1;
+          uConf.step = 50;
+          uConf.minQty = 50;
+          uConf.price = priceVal / 50; // Price per gram
+        } else if (unitId === 'kilogram') {
+          uConf.baseUnit = 'gram';
+          uConf.baseFactor = 1000;
+          uConf.step = 1;
+          uConf.minQty = 1;
+          uConf.price = priceVal / 1000; // Price per gram
+        } else if (unitId === 'meter') {
+          uConf.baseUnit = 'meter';
+          uConf.baseFactor = 1;
+          uConf.step = 1;
+          uConf.minQty = 1;
+        } else if (unitId === 'foot') {
+          uConf.baseUnit = 'meter';
+          uConf.baseFactor = 0.3048;
+          uConf.step = 1;
+          uConf.minQty = 1;
+          uConf.price = priceVal / 0.3048; // Price per meter
+        } else if (unitId === 'ml') {
+          uConf.baseUnit = 'ml';
+          uConf.baseFactor = 1;
+          uConf.step = 50;
+          uConf.minQty = 50;
+          uConf.price = priceVal / 100;
+        } else if (unitId === 'liter') {
+          uConf.baseUnit = 'ml';
+          uConf.baseFactor = 1000;
+          uConf.step = 1;
+          uConf.minQty = 1;
+          uConf.price = priceVal / 1000;
+        }
+        
+        allowedUnits.push(uConf);
+      }
+      
+      const cat = primary.cat;
+      const sub = primary.sub || primary.subCat || '';
+      
+      const isWeightItem = (cat === 'Fasteners') || 
+                           primary.name.toLowerCase().includes('nail') || 
+                           primary.name.toLowerCase().includes('washer') || 
+                           primary.name.toLowerCase().includes('bolt') || 
+                           primary.name.toLowerCase().includes('nut') ||
+                           primary.name.toLowerCase().includes('screw') ||
+                           primary.name.toLowerCase().includes('rivet') ||
+                           primary.name.toLowerCase().includes('wasser') ||
+                           primary.name.toLowerCase().includes('brush') ||
+                           primary.name.toLowerCase().includes('roller') ||
+                           primary.name.toLowerCase().includes('welding rod');
+
+      const isLengthItem = (cat === 'Plumbing' && sub.toLowerCase().includes('pipe')) || 
+                           (cat === 'Electrical' && sub.toLowerCase().includes('conduit')) ||
+                           primary.name.toLowerCase().includes('pipe') ||
+                           primary.name.toLowerCase().includes('wire') ||
+                           primary.name.toLowerCase().includes('cable') ||
+                           primary.name.toLowerCase().includes('conduit') ||
+                           primary.name.toLowerCase().includes('hose');
+
+      if (isWeightItem) {
+        const existingPiece = allowedUnits.find(u => u.unitId === 'piece');
+        const existingKg = allowedUnits.find(u => u.unitId === 'kilogram');
+        const existingGram = allowedUnits.find(u => u.unitId === 'gram');
+        
+        let piecePrice = existingPiece ? existingPiece.price : (parseFloat(primary.sellingPrice) || 5);
+        let kgPriceVal = existingKg ? (existingKg.price * 1000) : (parseFloat(primary.sellingPrice) || 280);
+        if (kgPriceVal < 20) kgPriceVal = 280; 
+        
+        const newUnits = [];
+        newUnits.push({
+          unitId: 'piece',
+          label: 'Piece',
+          baseUnit: 'piece',
+          baseFactor: 1,
+          price: piecePrice,
+          step: 1,
+          minQty: 1,
+          maxQty: null,
+          isDefault: !existingKg
+        });
+        newUnits.push({
+          unitId: 'gram',
+          label: 'Gram',
+          baseUnit: 'gram',
+          baseFactor: 1,
+          price: kgPriceVal / 1000,
+          step: 50,
+          minQty: 50,
+          maxQty: null,
+          isDefault: false
+        });
+        newUnits.push({
+          unitId: 'kilogram',
+          label: 'Kilogram',
+          baseUnit: 'gram',
+          baseFactor: 1000,
+          price: kgPriceVal / 1000,
+          step: 1,
+          minQty: 1,
+          maxQty: null,
+          isDefault: !!existingKg
+        });
+        
+        allowedUnits.length = 0;
+        allowedUnits.push(...newUnits);
+      } else if (isLengthItem) {
+        const existingPiece = allowedUnits.find(u => u.unitId === 'piece');
+        const existingMeter = allowedUnits.find(u => u.unitId === 'meter');
+        const existingFoot = allowedUnits.find(u => u.unitId === 'foot');
+        
+        let piecePrice = existingPiece ? existingPiece.price : (parseFloat(primary.sellingPrice) || 30);
+        let meterPriceVal = existingMeter ? existingMeter.price : (parseFloat(primary.sellingPrice) || 30);
+        if (meterPriceVal < 2) meterPriceVal = 30; 
+        
+        const newUnits = [];
+        newUnits.push({
+          unitId: 'piece',
+          label: 'Piece',
+          baseUnit: 'piece',
+          baseFactor: 1,
+          price: piecePrice,
+          step: 1,
+          minQty: 1,
+          maxQty: null,
+          isDefault: !existingMeter && !existingFoot
+        });
+        newUnits.push({
+          unitId: 'meter',
+          label: 'Meter',
+          baseUnit: 'meter',
+          baseFactor: 1,
+          price: meterPriceVal,
+          step: 1,
+          minQty: 1,
+          maxQty: null,
+          isDefault: !!existingMeter || (!existingPiece && !existingFoot)
+        });
+        newUnits.push({
+          unitId: 'foot',
+          label: 'Foot',
+          baseUnit: 'meter',
+          baseFactor: 0.3048,
+          price: meterPriceVal,
+          step: 1,
+          minQty: 1,
+          maxQty: null,
+          isDefault: !!existingFoot
+        });
+        
+        allowedUnits.length = 0;
+        allowedUnits.push(...newUnits);
+      }
+      
+      if (allowedUnits.length > 0 && !allowedUnits.some(u => u.isDefault)) {
+        allowedUnits[0].isDefault = true;
+      }
+      
+      // Determine sellingMethod
+      let sellingMethod = 'piece';
+      if (cat === 'Paint' || cat === 'Primer' || cat === 'Chemicals') {
+        sellingMethod = 'volume';
+      } else if (isLengthItem) {
+        sellingMethod = 'length';
+      } else if (isWeightItem) {
+        sellingMethod = 'weight';
+      } else {
+        if (allowedUnits.some(au => au.unitId === 'gram' || au.unitId === 'kilogram')) {
+          sellingMethod = 'weight';
+        } else if (allowedUnits.some(au => au.unitId === 'meter' || au.unitId === 'foot')) {
+          sellingMethod = 'length';
+        } else if (allowedUnits.some(au => au.unitId === 'ml' || au.unitId === 'liter')) {
+          sellingMethod = 'volume';
+        }
+      }
+      
+      // Preserve other raw properties
+      const extra = {
+        purchasePrice: parseFloat(primary.purchasePrice) || null,
+        sellingPrice: parseFloat(primary.sellingPrice) || null,
+        gst: parseFloat(primary.gst) || null,
+        minStock: parseInt(primary.minStock, 10) || null,
+        currentStock: parseInt(primary.currentStock, 10) || null,
+        supplier: primary.supplier || null,
+        rack: primary.rack || null,
+        row: primary.row || null,
+        col: primary.col || null,
+        variantType: primary.type || null,
+        brand: primary.brand || null,
+        subCat: primary.sub || null,
+        _rawId: primary.id,
+        _cat: primary.cat,
+        _subCat: primary.sub || null,
+        _rack: primary.rack || null,
+        _row: primary.row || null,
+        _col: primary.col || null,
+        _displayName: primary.name,
+        _variantAttributes: primary.kw || []
+      };
+      
+      const schemaProd = Schema.Product({
+        id: 'prod_' + primary.id,
+        name: primary.name,
+        slug: primary.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+        brandId: primary.brand ? primary.brand.toLowerCase().replace(/[^a-z0-9]+/g, '_') : null,
+        categoryId: primary.cat ? primary.cat.toLowerCase().replace(/[^a-z0-9]+/g, '_') : null,
+        keywords: primary.kw || [],
+        allowedUnits: allowedUnits,
+        sellingMethod: sellingMethod,
+        variantSchema: [],
+        isActive: true,
+        ...extra
+      });
+      
+      mergedList.push(schemaProd);
+    }
+    
+    return mergedList;
+  }
+
   // ── CACHE BUILDERS ────────────────────────────────────────
 
   function _ensureCache() {
@@ -244,26 +530,22 @@ const ProductService = (function () {
     _locationCache = new Map();
 
     if (typeof PRODUCT_DATABASE !== 'undefined' && Array.isArray(PRODUCT_DATABASE)) {
-      for (const raw of PRODUCT_DATABASE) {
-        const normalized = _normalizeProduct(raw);
+      const migrated = migrateLegacyProducts(PRODUCT_DATABASE);
+      for (const normalized of migrated) {
         _productCache.set(normalized.id, normalized);
 
         if (!_categoryCache.has(normalized.categoryId)) {
-          _categoryCache.set(normalized.categoryId, _normalizeCategory(raw.cat));
+          _categoryCache.set(normalized.categoryId, _normalizeCategory(normalized._cat));
         }
 
-        // Use the explicit brand field from the new schema
-        const brandName = (raw.brand && raw.brand !== 'Various' && raw.brand !== 'Generic')
-          ? raw.brand
-          : _extractBrand(raw.name);
-
+        const brandName = normalized.brand;
         if (brandName && normalized.brandId && !_brandCache.has(normalized.brandId)) {
           _brandCache.set(normalized.brandId, _normalizeBrand(brandName));
         }
 
-        const locId = raw.rack ? _slugify(raw.rack) : null;
+        const locId = normalized.rack ? _slugify(normalized.rack) : null;
         if (locId && !_locationCache.has(locId)) {
-          _locationCache.set(locId, _normalizeLocation(raw.rack, !!raw.row));
+          _locationCache.set(locId, _normalizeLocation(normalized.rack, !!normalized.row));
         }
       }
     }
@@ -489,9 +771,11 @@ const ProductService = (function () {
 
   function formatLocationShort(productOrItem) {
     const p = productOrItem;
-    if (!p.rack) return null; // null signals "not assigned" to the UI
-    if (!p.row) return p.rack;
-    return p.rack + '[' + p.row + ',' + p.col + ']';
+    if (!p.rack) return null;
+    const rackLetter = p.rack.split('-')[0];
+    if (!p.row) return rackLetter;
+    const colStr = (p.col || '').toLowerCase();
+    return `${rackLetter}-(${p.row},${colStr})`;
   }
 
   function formatLocationFull(productOrItem) {
@@ -499,10 +783,73 @@ const ProductService = (function () {
     if (!p.rack) {
       return { rack: 'Location not assigned', detail: 'Rack location will be added during store setup' };
     }
+    const rackLetter = p.rack.split('-')[0];
     if (!p.row) {
-      return { rack: p.rack, detail: 'Special zone — check floor area' };
+      return { rack: rackLetter, detail: 'Special zone — check floor area' };
     }
-    return { rack: 'Rack — ' + p.rack, detail: 'Row ' + p.row + ', Column ' + p.col };
+    const colStr = (p.col || '').toLowerCase();
+    return { rack: 'Rack — ' + rackLetter, detail: 'Row ' + p.row + ', Column ' + colStr };
+  }
+
+  // ── NEW PRICING & UNITS API ───────────────────────────────
+
+  function getProductWithUnits(productId) {
+    return getProduct(productId);
+  }
+
+  function getUnitsForProduct(productId) {
+    const product = getProduct(productId);
+    return product ? product.allowedUnits || [] : [];
+  }
+
+  function getAllUnits() {
+    return Object.values(Schema.UNITS);
+  }
+
+  function calculateLineItem(productId, qty, unitId) {
+    const product = getProduct(productId);
+    if (!product) return null;
+    
+    const units = product.allowedUnits || [];
+    let unitConf = units.find(u => u.unitId === unitId);
+    if (!unitConf) {
+      unitConf = units.find(u => u.isDefault) || units[0];
+    }
+    
+    if (!unitConf) return null;
+    
+    const actualQty = parseFloat(qty) || 0;
+    const finalUnitPrice = unitConf.price * (unitConf.baseFactor || 1);
+    const totalPrice = actualQty * finalUnitPrice;
+    
+    const registryUnit = Schema.UNITS[unitConf.unitId] || { symbol: unitConf.unitId };
+    const sym = registryUnit.symbol;
+    
+    let displayText = `${actualQty} ${sym} × ₹${finalUnitPrice.toFixed(2)}/${sym} = ₹${totalPrice.toFixed(2)}`;
+    if (unitConf.unitId === 'piece') {
+      displayText = `${actualQty} ${sym} × ₹${finalUnitPrice.toFixed(2)} = ₹${totalPrice.toFixed(2)}`;
+    }
+    
+    return {
+      productId: product.id,
+      name: product.name,
+      qty: actualQty,
+      unitId: unitConf.unitId,
+      unitLabel: unitConf.label,
+      unitPrice: finalUnitPrice,
+      totalPrice: totalPrice,
+      displayText: displayText
+    };
+  }
+
+  function formatPriceDisplay(qty, unitId, unitPrice) {
+    const registryUnit = Schema.UNITS[unitId] || { symbol: unitId };
+    const sym = registryUnit.symbol;
+    if (unitId === 'piece') {
+      return `${qty} ${sym} × ₹${unitPrice.toFixed(2)}`;
+    } else {
+      return `${qty} ${sym} × ₹${unitPrice.toFixed(2)}/${sym}`;
+    }
   }
 
   // ── BACKWARD COMPATIBILITY ────────────────────────────────
@@ -510,7 +857,6 @@ const ProductService = (function () {
   function toLegacyProduct(schemaProduct) {
     if (!schemaProduct) return null;
     return {
-      // Core fields required by existing UI and OrderManager
       id: schemaProduct._rawId,
       name: schemaProduct._displayName,
       cat: schemaProduct._cat,
@@ -518,16 +864,24 @@ const ProductService = (function () {
       row: schemaProduct._row,
       col: schemaProduct._col,
       kw: schemaProduct.keywords || [],
-      // New fields — available for UI display; ignored by OrderManager
-      brand: schemaProduct.brandName || null,
+      brand: schemaProduct.brandName || schemaProduct.brand || null,
       subCat: schemaProduct._subCat || null,
       variantType: schemaProduct.variantType || null,
-      size: null, // Removed separate size field
+      size: null,
       thicknessGrade: schemaProduct.thicknessGrade || null,
       unitType: schemaProduct.unitType || null,
       sellingUnit: schemaProduct.sellingUnit || null,
       notes: schemaProduct.notes || null,
       gst: schemaProduct.gst || null,
+      
+      // Multi-unit pricing fields
+      allowedUnits: schemaProduct.allowedUnits || [],
+      sellingMethod: schemaProduct.sellingMethod || 'piece',
+      purchasePrice: schemaProduct.purchasePrice || null,
+      sellingPrice: schemaProduct.sellingPrice || null,
+      currentStock: schemaProduct.currentStock || null,
+      minStock: schemaProduct.minStock || null,
+      supplier: schemaProduct.supplier || null
     };
   }
 
@@ -541,6 +895,12 @@ const ProductService = (function () {
     getProduct,
     getAllProducts,
     searchProducts,
+    getProductWithUnits,
+    getUnitsForProduct,
+    getAllUnits,
+    calculateLineItem,
+    formatPriceDisplay,
+    migrateLegacyProducts,
 
     // Categories
     getCategories,
