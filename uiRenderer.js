@@ -29,7 +29,7 @@ const UIRenderer = (function () {
   };
 
   function showView(viewName) {
-    const views = ['productSearchView', 'ordersListView', 'orderDetailView', 'searchView', 'historyView'];
+    const views = ['productSearchView', 'ordersListView', 'orderDetailView', 'searchView', 'historyView', 'inventoryView'];
     views.forEach(v => {
       const el = document.getElementById(v);
       if (el) el.style.display = 'none';
@@ -148,139 +148,49 @@ const UIRenderer = (function () {
           day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
         });
         const displayName = o.customerName || 'Walk-in';
-        const isExpanded = expandedOrderId === o.id;
+        const grandTotal = o.items.reduce((sum, item) => sum + (parseFloat(item.totalPrice) || 0), 0);
 
-        const fullDateStr = new Date(o.createdAt).toLocaleString('en-IN', {
-          dateStyle: 'medium', timeStyle: 'short'
-        });
-
-        let infoHtml = `<div class="order-info-block" style="background:var(--bg); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px; margin-top:12px; display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px;">`;
-        infoHtml += `
-          <div class="order-info-row" style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px;">
-            <span class="order-info-label" style="font-size:12px; color:var(--text-3)">Reference</span>
-            <span class="order-info-value" style="font-size:12px; font-family:var(--mono); font-weight:600; color:var(--text)">${o.ref}</span>
-          </div>`;
-        if (o.customerName) {
-          infoHtml += `
-            <div class="order-info-row" style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px;">
-              <span class="order-info-label" style="font-size:12px; color:var(--text-3)">Customer</span>
-              <span class="order-info-value" style="font-size:12px; color:var(--text)">${o.customerName}</span>
-            </div>`;
-        }
-        if (o.phone) {
-          infoHtml += `
-            <div class="order-info-row" style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px;">
-              <span class="order-info-label" style="font-size:12px; color:var(--text-3)">Phone</span>
-              <span class="order-info-value" style="font-size:12px; color:var(--text)">${o.phone}</span>
-            </div>`;
-        }
-        if (o.notes) {
-          infoHtml += `
-            <div class="order-info-row" style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px;">
-              <span class="order-info-label" style="font-size:12px; color:var(--text-3)">Notes</span>
-              <span class="order-info-value" style="font-size:12px; color:var(--text); font-style:italic">${o.notes}</span>
-            </div>`;
-        }
-        infoHtml += `
-          <div class="order-info-row" style="display:flex; justify-content:space-between; border-bottom:1px solid var(--border); padding-bottom:6px;">
-            <span class="order-info-label" style="font-size:12px; color:var(--text-3)">Created</span>
-            <span class="order-info-value" style="font-size:12px; color:var(--text)">${fullDateStr}</span>
-          </div>
-          <div class="order-info-row" style="display:flex; justify-content:space-between; align-items:center; padding-bottom:6px;">
-            <span class="order-info-label" style="font-size:12px; color:var(--text-3)">Status</span>
-            <div class="status-dropdown-wrap" onclick="window._toggleStatusDropdown(${o.id}, event)">
-              <span class="status-badge" style="background:${cfg.bg};color:${cfg.color};border:1px solid ${cfg.color}22; cursor:pointer;">
-                ${cfg.label}
-              </span>
-              <div class="status-dropdown" id="statusDropdown_${o.id}">
-                <div class="status-dropdown-item${o.status === 'pending' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'pending')">
-                  <span class="status-dot" style="background:#DC2626"></span> Pending
-                </div>
-                <div class="status-dropdown-item${o.status === 'picking' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'picking')">
-                  <span class="status-dot" style="background:#D97706"></span> Picking
-                </div>
-                <div class="status-dropdown-item${o.status === 'completed' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'completed')">
-                  <span class="status-dot" style="background:#16A34A"></span> Completed
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>`;
-
-        let itemsHtml = '';
+        let tableRowsHtml = '';
         if (!o.items.length) {
-          itemsHtml = `
-            <div style="display:flex;align-items:center;justify-content:center;padding:24px 12px" onclick="window._openSearch(${o.id})">
-              <button class="btn-primary" style="padding:10px 20px;font-size:13px">
-                <i class="ti ti-plus" aria-hidden="true"></i> Add Products
-              </button>
-            </div>`;
+          tableRowsHtml = `
+            <tr>
+              <td colspan="4" style="text-align:center; padding:24px; color:var(--text-3);">
+                No products in this order.
+                <button class="btn-primary" style="padding:6px 12px; font-size:11px; margin-top:8px; display:inline-flex;" onclick="window._openSearch(${o.id})">
+                  <i class="ti ti-plus" aria-hidden="true"></i> Add Products
+                </button>
+              </td>
+            </tr>`;
         } else {
-          const grandTotal = o.items.reduce((sum, item) => sum + (item.totalPrice || 0), 0);
-          o._grandTotal = grandTotal; // Cache for header access
-          itemsHtml = `
-            <table class="pick-table" style="width:100%; font-size:12px; margin-top:8px;">
-              <thead>
-                <tr>
-                  <th>Product</th>
-                  <th>Location</th>
-                  <th style="text-align:center">Req Qty</th>
-                  <th style="text-align:right">Total</th>
-                  <th style="text-align:right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${o.items.map(item => {
-                  const unitPrice = parseFloat(item.unitPrice) || 0;
-                  const totalPrice = parseFloat(item.totalPrice) || 0;
-                  const sym = Schema.UNITS[item.unit]?.symbol || item.unit;
-                  return `
-                  <tr>
-                    <td class="pick-pname" style="font-weight:600;">
-                      <div>${item.name}${item.grade ? ` <span style="font-weight:normal;color:var(--text-3);font-size:10px;">(${item.grade})</span>` : ''}</div>
-                      <div style="font-size:10px; font-weight:normal; color:var(--text-3); margin-top:2px;">
-                        ₹${unitPrice.toFixed(2)}/${sym}
-                      </div>
-                    </td>
-                    <td><span class="loc-badge sm">${formatShortFn ? formatShortFn(item) : ''}</span></td>
-                    <td class="pick-qty-cell" style="display:flex; justify-content:center; align-items:center; gap:6px;">
-                      <div class="qty-stepper sm">
-                        <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', -1)">-</button>
-                        <input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="width: 32px; font-size:11px; height:24px;" />
-                        <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', 1)">+</button>
-                      </div>
-                      <span class="unit-label" style="font-size:11px; font-weight:600; color:var(--text-3); text-transform:lowercase;">${sym}</span>
-                    </td>
-                    <td style="text-align:right;">
-                      <div style="display:inline-flex; align-items:center; gap:2px; justify-content:flex-end;">
-                        <span style="font-size:10px; color:var(--text-3);">₹</span>
-                        <input type="number" step="0.01" min="0" value="${totalPrice.toFixed(2)}"
-                          style="width:65px; text-align:right; padding:2px 4px; border-radius:4px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-family:var(--mono); font-size:11px; outline:none;"
-                          onchange="window._onTotalPriceEdit(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value)"
-                          onclick="event.stopPropagation();" />
-                      </div>
-                    </td>
-                    <td class="pick-action-cell" style="text-align:right;">
-                      <button class="del-btn" onclick="event.stopPropagation();window._removeItem(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}')" title="Remove item" style="padding:4px 8px;">
-                        <i class="ti ti-trash" aria-hidden="true"></i>
-                      </button>
-                    </td>
-                  </tr>`;
-                }).join('')}
-              </tbody>
-            </table>`;
+          tableRowsHtml = o.items.map(item => {
+            const sym = Schema.UNITS[item.unit]?.symbol || item.unit;
+            return `
+            <tr style="border-bottom:1px solid var(--border-light);">
+              <td class="pick-pname" style="padding:6px 4px; font-weight:500;">
+                <div>${item.name}${item.grade ? ` <span style="font-weight:normal;color:var(--text-3);font-size:10px;">(${item.grade})</span>` : ''}</div>
+              </td>
+              <td style="padding:6px 4px;">
+                <span class="loc-badge sm">${formatShortFn ? formatShortFn(item) : ''}</span>
+              </td>
+              <td style="padding:6px 4px; text-align:center;">
+                ${item.qty} <span style="font-size:10px; color:var(--text-3); font-weight:600;">${sym}</span>
+              </td>
+              <td style="padding:6px 4px; text-align:right; font-family:var(--mono);">
+                ₹${(parseFloat(item.totalPrice) || 0).toFixed(2)}
+              </td>
+            </tr>`;
+          }).join('');
         }
 
-        const grandTotal = o._grandTotal || 0;
         return `
-          <div class="order-card${isExpanded ? ' expanded' : ''}" onclick="window._toggleOrderExpand(${o.id})" role="button" tabindex="0"
-            onkeydown="if(event.key==='Enter')window._toggleOrderExpand(${o.id})">
-            <div class="order-card-header">
-              <div class="order-card-main">
-                <div class="order-card-name">${displayName}</div>
-                <div class="order-card-sub">Ref: ${o.ref} · ${o.items.length} product(s) · Total: ₹${grandTotal.toFixed(2)} · ${dateStr}</div>
+          <div class="order-card-compact">
+            <!-- Card Header -->
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div style="display:flex; align-items:center; gap:6px;">
+                <span style="font-weight:600; font-size:15px; color:var(--text);">${displayName}</span>
+                <i class="ti ti-pencil" onclick="event.stopPropagation(); window._wsEditCustomerNamePrompt(${o.id})" style="font-size:12px; opacity:0.6; cursor:pointer;" title="Edit customer name"></i>
               </div>
-              <div style="display:flex; align-items:center; gap:12px;">
+              <div style="display:flex; align-items:center; gap:8px;">
                 <div class="status-dropdown-wrap" onclick="event.stopPropagation();window._toggleStatusDropdown(${o.id}, event)">
                   <span class="status-badge" style="background:${cfg.bg};color:${cfg.color};border:1px solid ${cfg.color}22">
                     ${cfg.label}
@@ -302,31 +212,57 @@ const UIRenderer = (function () {
                 </button>
               </div>
             </div>
-            
-            <div class="order-card-details-wrapper${isExpanded ? ' expanded' : ''}">
-              <div class="order-card-details-content" style="cursor:default;" onclick="event.stopPropagation();">
-                ${infoHtml}
-                <div style="margin-top:16px; border-top:1px solid var(--border); padding-top:12px">
-                  <div style="font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.07em; color:var(--text-3); margin-bottom:8px">Products</div>
-                  ${itemsHtml}
-                </div>
-                <div class="pick-actions" style="margin-top:16px; border-top:1px solid var(--border); padding-top:12px; display:flex; justify-content:space-between; align-items:center;">
-                  <button class="btn-secondary" onclick="window._openSearch(${o.id})" style="padding:6px 12px; font-size:12px;">
-                    <i class="ti ti-plus" aria-hidden="true"></i> Add Products
-                  </button>
-                  <div class="order-actions-right" style="display:flex; gap:8px;">
-                    <button class="btn-primary" onclick="window._generatePickingList(${o.id})" style="padding:6px 12px; font-size:12px;">
-                      <i class="ti ti-list-check" aria-hidden="true"></i> Generate Picking List
-                    </button>
-                    <button class="btn-secondary" onclick="window._exportOrderPDF(${o.id})" style="padding:6px 12px; font-size:12px;">
-                      <i class="ti ti-file-text" aria-hidden="true"></i> Export PDF
-                    </button>
-                  </div>
-                </div>
+
+            <!-- Card Meta Info -->
+            <div style="font-size:11px; color:var(--text-3); display:flex; flex-wrap:wrap; gap:6px; margin-top:2px;">
+              <span>Ref: <strong>${o.ref}</strong></span>
+              <span>•</span>
+              <span>${o.items.length} product(s)</span>
+              <span>•</span>
+              <span>Total: ₹${grandTotal.toFixed(2)}</span>
+              <span>•</span>
+              <span>${dateStr}</span>
+            </div>
+
+            <!-- Compact Table -->
+            <div style="flex:1; overflow-x:auto; margin-top:8px;">
+              <table class="pick-table" style="width:100%; font-size:12px; border-collapse:collapse;" id="orderTable_${o.id}">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border-md);">
+                    <th style="padding:6px 4px; text-align:left;">PRODUCT</th>
+                    <th style="padding:6px 4px; text-align:left;">LOCATION</th>
+                    <th style="padding:6px 4px; text-align:center;">REQ QTY</th>
+                    <th style="padding:6px 4px; text-align:right;">TOTAL</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${tableRowsHtml}
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Card Footer -->
+            <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--border); padding-top:12px; margin-top:auto; flex-wrap:wrap; gap:8px;">
+              <div style="font-size:12px; font-weight:600; color:var(--text-2);">
+                Final Bill Amount: <span style="color:var(--blue); font-family:var(--mono); font-size:13px; margin-left:4px;">₹${grandTotal.toFixed(2)}</span>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <button class="btn-primary" onclick="event.stopPropagation(); window._generatePickingList(${o.id})" style="padding:4px 8px; font-size:11px; height:28px;">
+                  <i class="ti ti-list-check" aria-hidden="true"></i> Picking List
+                </button>
+                <button class="btn-secondary" onclick="event.stopPropagation(); window._exportOrderPDF(${o.id})" style="padding:4px 8px; font-size:11px; height:28px;">
+                  <i class="ti ti-file-text" aria-hidden="true"></i> PDF
+                </button>
               </div>
             </div>
           </div>`;
       }).join('');
+
+      el.querySelectorAll('.pick-table').forEach(table => {
+        if (window.makeTableResizable) {
+          window.makeTableResizable(table);
+        }
+      });
     }
   }
 
@@ -424,6 +360,7 @@ const UIRenderer = (function () {
               <tr>
                 <td class="pick-pname">
                   <div>${item.name}${item.grade ? ` <span style="font-weight:normal;color:var(--text-3);font-size:10px;">(${item.grade})</span>` : ''}</div>
+                  ${item.variantLabel ? `<div class="order-item-variant">${item.variantLabel}</div>` : ''}
                   <div style="font-size:10px; font-weight:normal; color:var(--text-3); margin-top:2px;">
                     ₹${unitPrice.toFixed(2)}/${sym}
                   </div>
@@ -453,6 +390,11 @@ const UIRenderer = (function () {
                 </td>
               </tr>`;
             }).join('')}
+            <tr style="border-top:2px solid var(--border-md); font-weight:600;">
+              <td colspan="3" style="text-align:right; padding:10px 8px; color:var(--text-2);">Final Bill Amount:</td>
+              <td style="text-align:right; padding:10px 8px; font-family:var(--mono); color:var(--blue); font-size:13px;">₹${(order.items.reduce((sum, item) => sum + (parseFloat(item.totalPrice) || 0), 0)).toFixed(2)}</td>
+              <td></td>
+            </tr>
           </tbody>
         </table>`;
     }
@@ -462,7 +404,9 @@ const UIRenderer = (function () {
         <div class="pick-panel-header" style="justify-content:space-between">
           <div style="display:flex;align-items:center;gap:8px">
             <i class="ti ti-file-invoice" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
-            ${displayName} <span style="font-family:var(--mono);font-size:12px;color:var(--text-3);margin-left:4px">Ref: ${order.ref}</span>
+            <span>${displayName}</span>
+            <i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(${order.id})" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name"></i>
+            <span style="font-family:var(--mono);font-size:12px;color:var(--text-3);margin-left:4px">Ref: ${order.ref}</span>
           </div>
           <div style="display:flex;gap:8px;flex-shrink:0">
             <button class="btn-header primary" onclick="window._openNewOrderFromDetail()" style="padding:5px 12px;font-size:12px">
@@ -470,6 +414,10 @@ const UIRenderer = (function () {
             </button>
             <button class="btn-ghost" onclick="window._deleteOrder(${order.id})" style="margin-left:0">
               <i class="ti ti-trash" aria-hidden="true"></i> Delete
+            </button>
+            <button class="btn-back btn-secondary" onclick="window._goBack()" style="display:none; align-items:center; justify-content:center; gap:4px; padding:5px 12px; font-size:12px; border-radius:var(--radius-sm); border:1px solid var(--border-md); background:var(--surface); color:var(--text); cursor:pointer;">
+              <i class="ti ti-arrow-left" aria-hidden="true" style="font-size:14px;"></i>
+              <span>Back</span>
             </button>
           </div>
         </div>
@@ -492,6 +440,11 @@ const UIRenderer = (function () {
           </div>
         </div>
       </div>`;
+
+    const tableEl = container.querySelector('.pick-table');
+    if (tableEl && window.makeTableResizable) {
+      window.makeTableResizable(tableEl);
+    }
   }
 
   // ── SEARCH VIEW (Add Products within an order) ────────────
@@ -507,11 +460,19 @@ const UIRenderer = (function () {
         <div class="pick-panel-header" style="justify-content:space-between">
           <div style="display:flex;align-items:center;gap:8px">
             <i class="ti ti-search" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
-            Add Products — ${displayName} <span style="font-family:var(--mono);font-size:12px;color:var(--text-3);margin-left:4px">Ref: ${order.ref}</span>
+            <span>Add Products — ${displayName}</span>
+            <i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(${order.id})" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name"></i>
+            <span style="font-family:var(--mono);font-size:12px;color:var(--text-3);margin-left:4px">Ref: ${order.ref}</span>
           </div>
-          <button class="btn-ghost" onclick="window._closeSearch()" style="margin-left:0">
-            <i class="ti ti-x" aria-hidden="true"></i> Close Search
-          </button>
+          <div style="display:flex; gap:8px;">
+            <button class="btn-back btn-secondary" onclick="window._goBack()" style="display:none; align-items:center; justify-content:center; gap:4px; padding:5px 12px; font-size:12px; border-radius:var(--radius-sm); border:1px solid var(--border-md); background:var(--surface); color:var(--text); cursor:pointer;">
+              <i class="ti ti-arrow-left" aria-hidden="true" style="font-size:14px;"></i>
+              <span>Back</span>
+            </button>
+            <button class="btn-ghost" onclick="window._closeSearch()" style="margin-left:0">
+              <i class="ti ti-x" aria-hidden="true"></i> Close Search
+            </button>
+          </div>
         </div>
         <div class="search-wrap" style="margin-bottom:12px">
           <i class="ti ti-search search-icon" aria-hidden="true"></i>
@@ -615,11 +576,15 @@ const UIRenderer = (function () {
 
     container.innerHTML = `
       <div class="pick-panel pick-compact">
-        <div class="pick-panel-header" style="justify-content:space-between">
+        <div class="pick-panel-header" style="justify-content:space-between; align-items:center;">
           <div style="display:flex;align-items:center;gap:8px">
             <i class="ti ti-history" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
             History
           </div>
+          <button class="btn-back btn-secondary" onclick="window._goBack()" style="display:none; align-items:center; justify-content:center; gap:4px; padding:5px 12px; font-size:12px; border-radius:var(--radius-sm); border:1px solid var(--border-md); background:var(--surface); color:var(--text); cursor:pointer;">
+            <i class="ti ti-arrow-left" aria-hidden="true" style="font-size:14px;"></i>
+            <span>Back</span>
+          </button>
         </div>
 
         <!-- Sub-tabs: Completed / Trash -->
@@ -798,11 +763,38 @@ const UIRenderer = (function () {
       mVariant.closest('.modal-variant-row') && (mVariant.closest('.modal-variant-row').style.display = variantParts.length ? '' : 'none');
     }
 
+    // Populate variant dimension selectors
+    const variantDimsContainer = document.getElementById('mVariantDims');
+    if (variantDimsContainer) {
+      const dims = product.variantDimensions || [];
+      const currentVariant = product.currentVariant || {};
+
+      if (dims.length > 0) {
+        variantDimsContainer.innerHTML = dims.map(dim => {
+          const optionsHtml = dim.options.map(opt =>
+            `<option value="${opt}"${currentVariant[dim.key] === opt ? ' selected' : ''}>${opt}</option>`
+          ).join('');
+          return `
+            <div class="variant-dim-row">
+              <span class="variant-dim-label">${dim.label}:</span>
+              <select class="variant-dim-select" data-dim-key="${dim.key}" onchange="window._onVariantDimChange('${product.id}', '${dim.key}', this.value)">
+                <option value="">—</option>
+                ${optionsHtml}
+              </select>
+            </div>`;
+        }).join('');
+        variantDimsContainer.style.display = 'flex';
+      } else {
+        variantDimsContainer.innerHTML = '';
+        variantDimsContainer.style.display = 'none';
+      }
+    }
+
     // Populate units select dropdown
     const unitSelect = document.getElementById('mUnitSelect');
     if (unitSelect) {
       unitSelect.innerHTML = (product.allowedUnits || []).map(u => 
-        `<option value="${u.unitId}">${u.label}</option>`
+        `<option value="${u.unitId}">${u.label} — ₹${u.price.toFixed(2)}/${u.label}</option>`
       ).join('');
       
       const defUnit = (product.allowedUnits || []).find(u => u.isDefault) || (product.allowedUnits || [])[0];
@@ -917,10 +909,10 @@ const UIRenderer = (function () {
 
     body.innerHTML = pickingList.items.map(item => `
       <tr>
-        <td class="pick-pname">${item.name}${item.grade ? ` (${item.grade})` : ''}</td>
+        <td class="pick-pname">${item.name}${item.grade ? ` (${item.grade})` : ''}${item.variantLabel ? ` <span class="order-item-variant">${item.variantLabel}</span>` : ''}</td>
         <td><span class="loc-badge sm">${formatShortFn(item)}</span></td>
         <td class="pick-qty-cell">${item.qty} ${Schema.UNITS[item.unit]?.symbol || item.unit}</td>
-        <td class="pick-action-cell">—</td>
+        <td class="pick-action-cell" style="text-align:center;"><input type="checkbox" style="cursor:pointer; width:16px; height:16px; accent-color:var(--blue);" onclick="this.closest('tr').style.opacity = this.checked ? '0.4' : '1'" /></td>
       </tr>
     `).join('');
 

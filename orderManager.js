@@ -4,6 +4,11 @@
 //         Order Lifecycle, History Filters, Future Compatibility
 //  Single source of truth for all order operations.
 //  No DOM manipulation here — pure data layer.
+//
+//  Future Pipeline (Priority 8):
+//    Quotation → Pending → Picking → Invoiced → Completed → Returned → History
+//    cycleStatus() currently walks: pending → picking → completed
+//    Other states are available via setStatus() for future modules.
 // ============================================================
 
 const OrderManager = (function () {
@@ -16,10 +21,18 @@ const OrderManager = (function () {
   let nextRefSeq = 1;        // next reference number sequence
 
   // ── STATUS CONFIG ─────────────────────────────────────────
+  // Future pipeline: Quotation → Pending → Picking → Invoiced → Completed → Returned
+  // cycleStatus() walks the active flow: pending → picking → completed
+  // Other states are for explicit use by future modules.
+
   const STATUS = {
+    QUOTATION: { value: 'quotation', label: 'Quotation', color: '#7C3AED', bg: '#F5F3FF' },
     PENDING:   { value: 'pending',   label: 'Pending',   color: '#DC2626', bg: '#FEF2F2' },
     PICKING:   { value: 'picking',   label: 'Picking',   color: '#D97706', bg: '#FFFBEB' },
-    COMPLETED: { value: 'completed', label: 'Completed', color: '#16A34A', bg: '#F0FDF4' }
+    INVOICED:  { value: 'invoiced',  label: 'Invoiced',  color: '#2563EB', bg: '#EFF6FF' },
+    COMPLETED: { value: 'completed', label: 'Completed', color: '#16A34A', bg: '#F0FDF4' },
+    RETURNED:  { value: 'returned',  label: 'Returned',  color: '#9333EA', bg: '#FAF5FF' },
+    CANCELLED: { value: 'cancelled', label: 'Cancelled', color: '#6B7280', bg: '#F9FAFB' },
   };
 
   // ── REFERENCE NUMBER GENERATOR ──────────────────────────
@@ -79,6 +92,21 @@ const OrderManager = (function () {
     sanitizeItems(completedOrders);
     sanitizeItems(trashOrders);
 
+    // Ensure future fields exist on all orders (backward compat)
+    const ensureFields = (list) => {
+      for (const o of list) {
+        if (!o.type) o.type = 'order';
+        if (o.invoiceNumber === undefined) o.invoiceNumber = null;
+        if (o.returnOf === undefined) o.returnOf = null;
+        if (o.returnReason === undefined) o.returnReason = null;
+        if (o.returnedAt === undefined) o.returnedAt = null;
+        if (o.cancelledAt === undefined) o.cancelledAt = null;
+      }
+    };
+    ensureFields(orders);
+    ensureFields(completedOrders);
+    ensureFields(trashOrders);
+
     // Compute nextId from all collections
     const allIds = [
       ...orders.map(o => o.id),
@@ -124,7 +152,7 @@ const OrderManager = (function () {
 
   // ── CRUD ──────────────────────────────────────────────────
 
-  function createOrder({ customerName = '', phone = '', notes = '' }) {
+  function createOrder({ customerName = '', phone = '', notes = '', type = 'order' }) {
     const ref = consumeRefNumber();
     const order = {
       id: nextId++,
@@ -133,10 +161,17 @@ const OrderManager = (function () {
       customerName: customerName.trim(),
       phone: phone.trim(),
       notes: notes.trim(),
+      type: type,               // 'order' | 'quotation' | 'return'
       status: STATUS.PENDING.value,
       createdAt: new Date(),
       completedAt: null,
       deletedAt: null,
+      // Future fields (Priority 8 — leave room now)
+      invoiceNumber: null,
+      returnOf: null,            // orderId this return references
+      returnReason: null,
+      returnedAt: null,
+      cancelledAt: null,
       items: []
     };
     orders.unshift(order);
@@ -235,18 +270,44 @@ const OrderManager = (function () {
   }
 
   // ── STATUS & LIFECYCLE ────────────────────────────────────
+  // Active flow: pending → picking → completed (what cycleStatus walks)
+  // Full pipeline: quotation → pending → picking → invoiced → completed → returned
+  // Other transitions use setStatus() directly.
 
   function cycleStatus(id) {
     const order = getActiveOrder(id);
     if (!order) return null;
-    const seq = [STATUS.PENDING.value, STATUS.PICKING.value, STATUS.COMPLETED.value];
-    const idx = seq.indexOf(order.status);
-    const newStatus = seq[(idx + 1) % seq.length];
+
+    // Active flow cycle (current UI behavior)
+    const activeSeq = [STATUS.PENDING.value, STATUS.PICKING.value, STATUS.COMPLETED.value];
+    const idx = activeSeq.indexOf(order.status);
+
+    let newStatus;
+    if (idx !== -1) {
+      // Within active flow — cycle normally
+      newStatus = activeSeq[(idx + 1) % activeSeq.length];
+    } else {
+      // In an external state (quotation/invoiced/etc) — jump into active flow
+      newStatus = STATUS.PENDING.value;
+    }
+
+    const oldStatus = order.status;
     order.status = newStatus;
+
+    // Audit log
+    if (typeof AuditService !== 'undefined') {
+      AuditService.logOrderStatus(id, oldStatus, newStatus, order.ref);
+    }
 
     // If completed, move to history
     if (newStatus === STATUS.COMPLETED.value) {
       order.completedAt = new Date();
+
+      // Update ProductStats (behavior memory)
+      if (typeof ProductStatsService !== 'undefined') {
+        ProductStatsService.updateFromCompletedOrder(order);
+      }
+
       const idx2 = orders.findIndex(o => o.id === id);
       if (idx2 !== -1) {
         completedOrders.unshift(orders[idx2]);
@@ -273,25 +334,86 @@ const OrderManager = (function () {
     if (!order) return false;
     order.status = statusValue;
 
+    // Handle special timestamp fields
     if (statusValue === STATUS.COMPLETED.value) {
       order.completedAt = new Date();
-      if (!fromCompleted) {
-        const idx = orders.findIndex(o => o.id === id);
-        if (idx !== -1) {
-          completedOrders.unshift(orders[idx]);
-          orders.splice(idx, 1);
-        }
+      // Update ProductStats (behavior memory)
+      if (typeof ProductStatsService !== 'undefined') {
+        ProductStatsService.updateFromCompletedOrder(order);
       }
-    } else if (fromCompleted) {
-      // Moving from completed back to active
+    } else if (statusValue === STATUS.RETURNED.value) {
+      order.returnedAt = new Date();
+    } else if (statusValue === STATUS.CANCELLED.value) {
+      order.cancelledAt = new Date();
+    }
+
+    // Move between active ↔ history based on status
+    const activeStatuses = [STATUS.PENDING.value, STATUS.PICKING.value, STATUS.QUOTATION.value, STATUS.INVOICED.value];
+    const historyStatuses = [STATUS.COMPLETED.value, STATUS.RETURNED.value, STATUS.CANCELLED.value];
+
+    if (historyStatuses.includes(statusValue) && !fromCompleted) {
+      // Move from active to history
+      const idx = orders.findIndex(o => o.id === id);
+      if (idx !== -1) {
+        completedOrders.unshift(orders[idx]);
+        orders.splice(idx, 1);
+      }
+    } else if (activeStatuses.includes(statusValue) && fromCompleted) {
+      // Move from history back to active
       order.completedAt = null;
+      order.returnedAt = null;
+      order.cancelledAt = null;
       const cidx = completedOrders.findIndex(o => o.id === id);
       if (cidx !== -1) {
         orders.unshift(completedOrders[cidx]);
         completedOrders.splice(cidx, 1);
       }
     }
+
     return true;
+  }
+
+  // ── RETURN ORDER (Priority 8) ──────────────────────────
+  // Creates a return order linked to the original.
+
+  function createReturnOrder(originalOrderId, { reason = '', items = [] } = {}) {
+    const original = getOrder(originalOrderId);
+    if (!original) return null;
+
+    const ret = createOrder({
+      customerName: original.customerName,
+      phone: original.phone,
+      notes: reason || 'Return of order #' + original.ref,
+      type: 'return'
+    });
+
+    ret.type = 'return';
+    ret.returnOf = originalOrderId;
+    ret.returnReason = reason;
+    ret.status = STATUS.RETURNED.value;
+    ret.returnedAt = new Date();
+
+    // Copy specified items (or all items if none specified)
+    const returnItems = items.length > 0 ? items : original.items;
+    for (const item of returnItems) {
+      const returnQty = item.returnedQty || item.qty;
+      ret.items.push({
+        ...item,
+        qty: returnQty,
+        totalPrice: returnQty * (item.unitPrice || 0),
+        returnedQty: returnQty,
+        returnReason: item.returnReason || reason || null
+      });
+    }
+
+    // Move to history
+    const idx = orders.findIndex(o => o.id === ret.id);
+    if (idx !== -1) {
+      completedOrders.unshift(orders[idx]);
+      orders.splice(idx, 1);
+    }
+
+    return ret;
   }
 
   function getStatusConfig(statusValue) {
@@ -310,6 +432,12 @@ const OrderManager = (function () {
       trashOrders.unshift(order);
       orders.splice(idx, 1);
       if (currentOrderId === id) currentOrderId = null;
+
+      // Audit log
+      if (typeof AuditService !== 'undefined') {
+        AuditService.logOrderStatus(id, 'pending', 'deleted', order.ref);
+      }
+
       return true;
     }
 
@@ -322,6 +450,12 @@ const OrderManager = (function () {
       trashOrders.unshift(order);
       completedOrders.splice(cidx, 1);
       if (currentOrderId === id) currentOrderId = null;
+
+      // Audit log
+      if (typeof AuditService !== 'undefined') {
+        AuditService.logOrderStatus(id, 'completed', 'deleted', order.ref);
+      }
+
       return true;
     }
 
@@ -354,7 +488,7 @@ const OrderManager = (function () {
 
   // ── ITEMS ─────────────────────────────────────────────────
 
-  function addItem(orderId, product, qty = 1, unitId = null, grade = null) {
+  function addItem(orderId, product, qty = 1, unitId = null, grade = null, variant = null) {
     const order = getOrder(orderId);
     if (!order) return null;
 
@@ -363,8 +497,15 @@ const OrderManager = (function () {
     const defaultUnitId = units.find(u => u.isDefault)?.unitId || units[0]?.unitId || 'piece';
     const activeUnitId = unitId || defaultUnitId;
     const activeGrade = grade || null;
+    const activeVariant = variant || null;
+    const variantLabel = ProductService.getVariantLabel(activeVariant);
 
-    const existing = order.items.find(i => i.productId === product.id && i.unit === activeUnitId && i.grade === activeGrade);
+    const existing = order.items.find(i =>
+      i.productId === product.id &&
+      i.unit === activeUnitId &&
+      i.grade === activeGrade &&
+      JSON.stringify(i.variant) === JSON.stringify(activeVariant)
+    );
     if (existing) {
       existing.qty += qty;
       existing.totalPrice = existing.qty * (existing.unitPrice || 0);
@@ -385,31 +526,48 @@ const OrderManager = (function () {
       grade: activeGrade,
       unitPrice: calc ? calc.unitPrice : 0,
       totalPrice: calc ? calc.totalPrice : 0,
+      variant: activeVariant,
+      variantLabel: variantLabel,
       // Backward compatibility fields
       variantId: null,
       sku: null,
       locationId: null
     };
     order.items.push(item);
+
+    // Audit log
+    if (typeof AuditService !== 'undefined') {
+      AuditService.logSale(order.id, item, 'added');
+    }
+
     return { action: 'added', item };
   }
 
-  function updateItemQty(orderId, productId, unitId, grade, qty) {
+  function _findItem(order, productId, unitId, grade, variant) {
+    const activeGrade = grade || null;
+    const activeVariant = variant || null;
+    return order.items.find(i =>
+      i.productId === productId &&
+      i.unit === unitId &&
+      i.grade === activeGrade &&
+      JSON.stringify(i.variant) === JSON.stringify(activeVariant)
+    );
+  }
+
+  function updateItemQty(orderId, productId, unitId, grade, qty, variant) {
     const order = getOrder(orderId);
     if (!order) return false;
-    const activeGrade = grade || null;
-    const item = order.items.find(i => i.productId === productId && i.unit === unitId && i.grade === activeGrade);
+    const item = _findItem(order, productId, unitId, grade, variant);
     if (!item) return false;
     item.qty = Math.max(1, parseInt(qty) || 1);
     item.totalPrice = item.qty * (item.unitPrice || 0);
     return true;
   }
 
-  function updateItemPrice(orderId, productId, unitId, grade, newPrice) {
+  function updateItemPrice(orderId, productId, unitId, grade, newPrice, variant) {
     const order = getOrder(orderId);
     if (!order) return false;
-    const activeGrade = grade || null;
-    const item = order.items.find(i => i.productId === productId && i.unit === unitId && i.grade === activeGrade);
+    const item = _findItem(order, productId, unitId, grade, variant);
     if (!item) return false;
     const val = parseFloat(newPrice);
     if (!isNaN(val) && val >= 0) {
@@ -420,11 +578,10 @@ const OrderManager = (function () {
     return false;
   }
 
-  function updateItemTotalPrice(orderId, productId, unitId, grade, newTotalPrice) {
+  function updateItemTotalPrice(orderId, productId, unitId, grade, newTotalPrice, variant) {
     const order = getOrder(orderId);
     if (!order) return false;
-    const activeGrade = grade || null;
-    const item = order.items.find(i => i.productId === productId && i.unit === unitId && i.grade === activeGrade);
+    const item = _findItem(order, productId, unitId, grade, variant);
     if (!item) return false;
     const val = parseFloat(newTotalPrice);
     if (!isNaN(val) && val >= 0) {
@@ -435,11 +592,15 @@ const OrderManager = (function () {
     return false;
   }
 
-  function removeItem(orderId, productId, unitId, grade) {
+  function removeItem(orderId, productId, unitId, grade, variant) {
     const order = getOrder(orderId);
     if (!order) return false;
-    const activeGrade = grade || null;
-    const idx = order.items.findIndex(i => i.productId === productId && i.unit === unitId && i.grade === activeGrade);
+    const idx = order.items.findIndex(i =>
+      i.productId === productId &&
+      i.unit === unitId &&
+      i.grade === (grade || null) &&
+      JSON.stringify(i.variant) === JSON.stringify(variant || null)
+    );
     if (idx === -1) return false;
     order.items.splice(idx, 1);
     return true;
@@ -477,10 +638,19 @@ const OrderManager = (function () {
   // ── SERIALIZATION ─────────────────────────────────────────
 
   function toJSON() {
+    const _ser = (list) => list.map(o => ({
+      ...o,
+      createdAt: o.createdAt.toISOString(),
+      completedAt: o.completedAt ? o.completedAt.toISOString() : null,
+      deletedAt: o.deletedAt ? o.deletedAt.toISOString() : null,
+      returnedAt: o.returnedAt ? o.returnedAt.toISOString() : null,
+      cancelledAt: o.cancelledAt ? o.cancelledAt.toISOString() : null,
+    }));
+
     const result = {
-      orders: orders.map(o => ({ ...o, createdAt: o.createdAt.toISOString(), completedAt: o.completedAt ? o.completedAt.toISOString() : null, deletedAt: o.deletedAt ? o.deletedAt.toISOString() : null })),
-      completedOrders: completedOrders.map(o => ({ ...o, createdAt: o.createdAt.toISOString(), completedAt: o.completedAt ? o.completedAt.toISOString() : null, deletedAt: o.deletedAt ? o.deletedAt.toISOString() : null })),
-      trashOrders: trashOrders.map(o => ({ ...o, createdAt: o.createdAt.toISOString(), completedAt: o.completedAt ? o.completedAt.toISOString() : null, deletedAt: o.deletedAt ? o.deletedAt.toISOString() : null })),
+      orders: _ser(orders),
+      completedOrders: _ser(completedOrders),
+      trashOrders: _ser(trashOrders),
       nextRefSeq: nextRefSeq
     };
 
@@ -531,6 +701,7 @@ const OrderManager = (function () {
     cycleStatus,
     setStatus,
     getStatusConfig,
+    createReturnOrder,
     addItem,
     updateItemQty,
     updateItemPrice,

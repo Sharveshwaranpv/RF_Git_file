@@ -1,13 +1,36 @@
 // ============================================================
-//  DBADAPTER.JS  —  Unified Database Abstraction Layer (Phase 1)
-//  Swappable backend: localStorage (now) → Firebase (Phase 2).
+//  DBADAPTER.JS  —  Unified Database Abstraction Layer (Phase 2)
+//  Backend: localStorage (sync, always available) + Firestore (async, optional).
 //  All services use this adapter. No service knows the backend.
 //  Path format: "collectionName" or "collectionName/docId"
+//
+//  Phase 2: Firestore async methods added for Firebase migration.
+//  Existing sync API is UNCHANGED — no service-layer code breaks.
+//  Firestore is a read/write overlay; localStorage remains the source
+//  of truth until Firestore is fully verified and enabled.
 // ============================================================
 
 const DBAdapter = (function () {
   // ── CONFIG ────────────────────────────────────────────────
   const STORAGE_PREFIX = 'rackfinder_v3_';
+
+  // Firestore state (set by FirebaseConfig.init)
+  let _firestoreAvailable = false;
+  let _db = null;
+
+  // ── FIRESTORE SETUP ─────────────────────────────────────
+
+  function connectFirestore(firestoreInstance) {
+    _db = firestoreInstance;
+    _firestoreAvailable = !!firestoreInstance;
+    if (_firestoreAvailable) {
+      console.log('[DBAdapter] Firestore connected');
+    }
+  }
+
+  function isFirestoreAvailable() {
+    return _firestoreAvailable && !!_db;
+  }
 
   // ── INTERNAL HELPERS ──────────────────────────────────────
 
@@ -39,7 +62,7 @@ const DBAdapter = (function () {
     }
   }
 
-  // ── CRUD OPERATIONS ───────────────────────────────────────
+  // ── CRUD OPERATIONS (sync — localStorage) ────────────────
 
   function read(collection, id) {
     const all = _getAll(collection);
@@ -151,8 +174,96 @@ const DBAdapter = (function () {
     return field.split('.').reduce((o, k) => (o && o[k] !== undefined ? o[k] : undefined), obj);
   }
 
+  // ── FIRESTORE ASYNC OPERATIONS (Phase 2) ────────────────
+  // These methods return Promises. They do NOT replace the sync
+  // methods above — they are used for initial data load and
+  // periodic sync. localStorage remains the fallback.
+
+  /**
+   * Read all documents from a Firestore collection.
+   * Returns { docs: [], source: 'firestore' } on success.
+   * Returns null on failure (caller falls back to localStorage).
+   */
+  async function readCollectionFromFirestore(collection) {
+    if (!_firestoreAvailable || !_db) return null;
+
+    try {
+      const snapshot = await _db.collection(collection).get();
+      const docs = [];
+      snapshot.forEach(doc => {
+        docs.push({ id: doc.id, ...doc.data() });
+      });
+      return { docs, source: 'firestore' };
+    } catch (e) {
+      console.warn(`[DBAdapter] Firestore read failed for "${collection}":`, e.message);
+      return null;
+    }
+  }
+
+  /**
+   * Write a single document to Firestore.
+   * Returns true on success, false on failure.
+   */
+  async function writeToFirestore(collection, id, data) {
+    if (!_firestoreAvailable || !_db) return false;
+
+    try {
+      await _db.collection(collection).doc(id).set(data, { merge: true });
+      return true;
+    } catch (e) {
+      console.warn(`[DBAdapter] Firestore write failed for "${collection}/${id}":`, e.message);
+      return false;
+    }
+  }
+
+  /**
+   * Seed an entire collection to Firestore (batch write).
+   * Useful for initial migration. Returns count of docs written.
+   */
+  async function seedCollectionToFirestore(collection, documents) {
+    if (!_firestoreAvailable || !_db) return 0;
+
+    // Firestore batch limit is 500 — chunk if needed
+    const BATCH_SIZE = 500;
+    let written = 0;
+
+    for (let i = 0; i < documents.length; i += BATCH_SIZE) {
+      const batch = _db.batch();
+      const chunk = documents.slice(i, i + BATCH_SIZE);
+
+      chunk.forEach(doc => {
+        const ref = _db.collection(collection).doc(doc.id);
+        batch.set(ref, doc);
+      });
+
+      try {
+        await batch.commit();
+        written += chunk.length;
+      } catch (e) {
+        console.warn(`[DBAdapter] Firestore batch write failed:`, e.message);
+        break;
+      }
+    }
+
+    return written;
+  }
+
+  /**
+   * Migrate a localStorage collection to Firestore.
+   * Reads from localStorage, writes to Firestore.
+   * Returns { localCount, firestoreCount }.
+   */
+  async function migrateCollectionToFirestore(collection) {
+    const localDocs = _getAll(collection);
+    if (localDocs.length === 0) return { localCount: 0, firestoreCount: 0 };
+
+    const firestoreCount = await seedCollectionToFirestore(collection, localDocs);
+    return { localCount: localDocs.length, firestoreCount };
+  }
+
   // ── PUBLIC API ────────────────────────────────────────────
   return {
+    // Sync (localStorage — always works)
     read,
     query,
     write,
@@ -161,5 +272,13 @@ const DBAdapter = (function () {
     seed,
     exportCollection,
     clearAll,
+
+    // Firestore (async — optional)
+    connectFirestore,
+    isFirestoreAvailable,
+    readCollectionFromFirestore,
+    writeToFirestore,
+    seedCollectionToFirestore,
+    migrateCollectionToFirestore,
   };
 })();

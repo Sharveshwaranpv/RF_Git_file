@@ -1,9 +1,8 @@
 // ============================================================
-//  SCHEMA.JS  —  Document Schemas & Type Definitions (Phase 1)
+//  SCHEMA.JS  —  Document Schemas & Type Definitions (Phase 3.0)
 //  Single source of truth for all document shapes.
 //  Factory functions create schema-compliant objects.
-//  No runtime validation yet — serves as contract + documentation.
-//  Future: add runtime validators, Firestore converters.
+//  Phase 3: Measurement System, Selling Unit Engine, Sales Panel.
 // ============================================================
 
 /**
@@ -32,6 +31,85 @@ const Schema = (function () {
 
   const Timestamp = () => new Date();
 
+  // ══════════════════════════════════════════════════════════
+  //  MEASUREMENT SYSTEM  —  Centralized Unit Registry
+  //  Every module references these units.
+  //  No product creates its own unit type.
+  // ══════════════════════════════════════════════════════════
+
+  const MEASUREMENT_TYPES = {
+    COUNT:  'count',
+    LENGTH: 'length',
+    WEIGHT: 'weight',
+    VOLUME: 'volume',
+    AREA:   'area',
+  };
+
+  const UNITS = {
+    // ── Count ──
+    piece:   { id: 'piece',   label: 'Piece',    type: MEASUREMENT_TYPES.COUNT,  symbol: 'pc'   },
+    box:     { id: 'box',     label: 'Box',      type: MEASUREMENT_TYPES.COUNT,  symbol: 'box'  },
+    packet:  { id: 'packet',  label: 'Packet',   type: MEASUREMENT_TYPES.COUNT,  symbol: 'pkt'  },
+    bundle:  { id: 'bundle',  label: 'Bundle',   type: MEASUREMENT_TYPES.COUNT,  symbol: 'bdl'  },
+    roll:    { id: 'roll',    label: 'Roll',     type: MEASUREMENT_TYPES.COUNT,  symbol: 'roll' },
+    coil:    { id: 'coil',    label: 'Coil',     type: MEASUREMENT_TYPES.COUNT,  symbol: 'coil' },
+    can:     { id: 'can',     label: 'Can',      type: MEASUREMENT_TYPES.COUNT,  symbol: 'can'  },
+    sheet:   { id: 'sheet',   label: 'Sheet',    type: MEASUREMENT_TYPES.COUNT,  symbol: 'sh'   },
+    bottle:  { id: 'bottle',  label: 'Bottle',   type: MEASUREMENT_TYPES.COUNT,  symbol: 'bot'  },
+    pack:    { id: 'pack',    label: 'Pack',     type: MEASUREMENT_TYPES.COUNT,  symbol: 'pack' },
+    tube:    { id: 'tube',    label: 'Tube',     type: MEASUREMENT_TYPES.COUNT,  symbol: 'tube' },
+    set:     { id: 'set',     label: 'Set',      type: MEASUREMENT_TYPES.COUNT,  symbol: 'set'  },
+    pair:    { id: 'pair',    label: 'Pair',     type: MEASUREMENT_TYPES.COUNT,  symbol: 'pr'   },
+
+    // ── Length ──
+    mm:     { id: 'mm',     label: 'mm',     type: MEASUREMENT_TYPES.LENGTH, symbol: 'mm'   },
+    cm:     { id: 'cm',     label: 'cm',     type: MEASUREMENT_TYPES.LENGTH, symbol: 'cm'   },
+    inch:   { id: 'inch',   label: 'Inch',   type: MEASUREMENT_TYPES.LENGTH, symbol: 'in'   },
+    feet:   { id: 'feet',   label: 'Feet',   type: MEASUREMENT_TYPES.LENGTH, symbol: 'ft'   },
+    meter:  { id: 'meter',  label: 'Meter',  type: MEASUREMENT_TYPES.LENGTH, symbol: 'm'    },
+
+    // ── Weight ──
+    gram:     { id: 'gram',     label: 'Gram',     type: MEASUREMENT_TYPES.WEIGHT, symbol: 'g'    },
+    kilogram: { id: 'kilogram', label: 'Kilogram', type: MEASUREMENT_TYPES.WEIGHT, symbol: 'kg'   },
+
+    // ── Volume ──
+    ml:    { id: 'ml',    label: 'ml',    type: MEASUREMENT_TYPES.VOLUME, symbol: 'ml'   },
+    liter: { id: 'liter', label: 'Litre', type: MEASUREMENT_TYPES.VOLUME, symbol: 'L'    },
+
+    // ── Area ──
+    sqft: { id: 'sqft', label: 'sq.ft', type: MEASUREMENT_TYPES.AREA, symbol: 'sq.ft' },
+    sqm:  { id: 'sqm',  label: 'sq.m',  type: MEASUREMENT_TYPES.AREA, symbol: 'sq.m'  },
+  };
+
+  // Default selling unit config per unit type.
+  // Used by migration layer when mapping legacy products.
+  const UNIT_DEFAULTS = {
+    piece:   { minQty: 1,  step: 1,  precision: 0 },
+    box:     { minQty: 1,  step: 1,  precision: 0 },
+    packet:  { minQty: 1,  step: 1,  precision: 0 },
+    bundle:  { minQty: 1,  step: 1,  precision: 0 },
+    roll:    { minQty: 1,  step: 1,  precision: 0 },
+    coil:    { minQty: 1,  step: 1,  precision: 0 },
+    can:     { minQty: 1,  step: 1,  precision: 0 },
+    sheet:   { minQty: 1,  step: 1,  precision: 0 },
+    bottle:  { minQty: 1,  step: 1,  precision: 0 },
+    pack:    { minQty: 1,  step: 1,  precision: 0 },
+    tube:    { minQty: 1,  step: 1,  precision: 0 },
+    set:     { minQty: 1,  step: 1,  precision: 0 },
+    pair:    { minQty: 1,  step: 1,  precision: 0 },
+    mm:      { minQty: 1,    step: 1,    precision: 0 },
+    cm:      { minQty: 1,    step: 1,    precision: 0 },
+    inch:    { minQty: 0.5,  step: 0.5,  precision: 1 },
+    feet:    { minQty: 0.5,  step: 0.5,  precision: 2 },
+    meter:   { minQty: 0.5,  step: 0.5,  precision: 2 },
+    gram:    { minQty: 10,   step: 10,   precision: 0 },
+    kilogram:{ minQty: 1,    step: 1,    precision: 0 },
+    ml:      { minQty: 50,   step: 50,   precision: 0 },
+    liter:   { minQty: 0.5,  step: 0.5,  precision: 1 },
+    sqft:    { minQty: 1,    step: 1,    precision: 0 },
+    sqm:     { minQty: 1,    step: 1,    precision: 2 },
+  };
+
   // ── Category ──────────────────────────────────────────────
 
   function Category({ id, name, slug, displayOrder = 0, icon = null, parentId = null, keywords = [], createdAt, updatedAt }) {
@@ -53,18 +131,51 @@ const Schema = (function () {
   }
 
   // ── Product ───────────────────────────────────────────────
-  // Identity only. No stock, no purchase price, no sales history.
+  // Identity + Selling Unit Engine.
+  // Each product defines which units from the central UNITS
+  // registry it can be sold in, with per-unit pricing config.
+  //
+  // DEPRECATED fields (kept for backward compat, will move to Inventory/Supplier):
+  //   purchasePrice → will come from Purchase/InventoryBatch chain
+  //   currentStock  → will live in Inventory (Inventory owns stock)
+  //   minStock      → will live in Inventory.minimumStock
+  //   supplier      → will be linked through Supplier → Purchase chain
 
-  function Product({ id, name, slug, description = '', brandId = null, categoryId = null, keywords = [], barcode = null, allowedUnits = [], sellingMethod = 'piece', variantSchema = [], isActive = true, createdAt, updatedAt, ...extra }) {
+  function Product({ id, name, slug, description = '', brandId = null, categoryId = null, subCategoryId = null, keywords = [], barcode = null, sellingMethod = 'piece', allowedUnits = [], defaultSellingUnit = null, variantDimensions = [], currentVariant = null, isActive = true, purchasePrice = null, sellingPrice = null, gst = null, minStock = null, currentStock = null, supplier = null, rack = null, row = null, col = null, variantType = null, brand = null, subCat = null, createdAt, updatedAt }) {
+    // Ensure at least one allowedUnit; fallback to defaultSellingUnit or 'piece'
+    if (!allowedUnits.length) {
+      const def = defaultSellingUnit || 'piece';
+      const defaults = UNIT_DEFAULTS[def] || UNIT_DEFAULTS.piece;
+      allowedUnits = [{
+        unitId: def,
+        price: sellingPrice || 0,
+        minQty: defaults.minQty,
+        step: defaults.step,
+        precision: defaults.precision,
+        isDefault: true
+      }];
+    }
+    // Ensure exactly one isDefault
+    const hasDefault = allowedUnits.some(u => u.isDefault);
+    if (!hasDefault && allowedUnits.length > 0) {
+      allowedUnits[0].isDefault = true;
+    }
+
     return {
-      id, name, slug, description, brandId, categoryId, keywords, barcode,
-      allowedUnits,
+      id, name, slug, description, brandId, categoryId, subCategoryId, keywords, barcode,
       sellingMethod,
-      variantSchema,
+      allowedUnits,
+      defaultSellingUnit: defaultSellingUnit || (allowedUnits[0] ? allowedUnits[0].unitId : 'piece'),
+      variantDimensions,
+      currentVariant,
       isActive,
+      purchasePrice,
+      sellingPrice: sellingPrice != null ? sellingPrice : (allowedUnits[0] ? allowedUnits[0].price : 0),
+      gst, minStock, currentStock, supplier,
+      rack, row, col,
+      variantType, brand, subCat,
       createdAt: createdAt || Timestamp(),
-      updatedAt: updatedAt || Timestamp(),
-      ...extra
+      updatedAt: updatedAt || Timestamp()
     };
   }
 
@@ -114,15 +225,23 @@ const Schema = (function () {
     };
   }
 
-  // ── Inventory (DORMANT) ───────────────────────────────────
+  // ── Inventory ───────────────────────────────────────────
+  // Inventory owns stock. Products never own stock.
+  // One Inventory record per product (+ optional variant + location).
+  // averageCost is derived from batches — weighted average of remaining stock.
 
-  function Inventory({ id, storeId, productId, variantId = null, locationId = null, currentStock = 0, reservedStock = 0, availableStock = 0, avgCostPrice = null, lastCountedAt = null, lastMovementAt = null, createdAt, updatedAt }) {
+  function Inventory({ id, storeId, productId, variantId = null, locationId = null, currentStock = 0, reservedStock = 0, availableStock = 0, damagedStock = 0, minimumStock = 0, averageCost = null, avgCostPrice = null, lastCountedAt = null, lastMovementAt = null, createdAt, updatedAt }) {
+    // Derive available from current - reserved
+    const derived = currentStock - Math.max(0, reservedStock);
     return {
       id, storeId, productId, variantId, locationId,
       currentStock,
       reservedStock,
-      availableStock,
-      avgCostPrice,
+      availableStock: availableStock || Math.max(0, derived),
+      damagedStock,
+      minimumStock,
+      averageCost: averageCost || avgCostPrice || null,
+      avgCostPrice: avgCostPrice || null, // legacy compat
       lastCountedAt,
       lastMovementAt,
       createdAt: createdAt || Timestamp(),
@@ -130,7 +249,36 @@ const Schema = (function () {
     };
   }
 
-  // ── Purchase (DORMANT) ────────────────────────────────────
+  // ── Inventory Batch ────────────────────────────────────
+  // Each batch remembers its purchase cost.
+  // One product can have many batches at different costs.
+  // This enables FIFO, Average Cost, or Manual Cost without redesign.
+  //
+  // Example:
+  //   Batch A: 100 Pipes @ ₹150 — remaining: 40
+  //   Batch B: 100 Pipes @ ₹170 — remaining: 100
+  //   Inventory knows: 40 @ ₹150 + 100 @ ₹170
+
+  function InventoryBatch({ id, productId, variantId = null, supplierId = null, purchaseId = null, purchaseItemId = null, batchNumber = null, quantityReceived = 0, remainingQty = 0, costPrice = 0, unit = 'piece', receivedAt = null, expiryDate = null, locationId = null, status = 'active', createdAt, updatedAt }) {
+    return {
+      id, productId, variantId, supplierId,
+      purchaseId, purchaseItemId, batchNumber,
+      quantityReceived,
+      remainingQty: remainingQty || quantityReceived,
+      costPrice,
+      unit,
+      receivedAt: receivedAt || Timestamp(),
+      expiryDate,
+      locationId,
+      status,
+      createdAt: createdAt || Timestamp(),
+      updatedAt: updatedAt || Timestamp()
+    };
+  }
+
+  // ── Purchase ───────────────────────────────────────────
+  // Architecture: Supplier → Purchase → PurchaseItem → InventoryBatch → Product
+  // DORMANT — CRUD only, not connected to Inventory yet.
 
   function Purchase({ id, storeId, supplierId, invoiceNumber = null, purchaseDate, status = 'draft', totalAmount = 0, totalItems = 0, notes = '', createdBy = null, createdAt, updatedAt }) {
     return {
@@ -147,19 +295,25 @@ const Schema = (function () {
   }
 
   // ── Purchase Item (DORMANT) ───────────────────────────────
+  // Links to InventoryBatch on receive — one PurchaseItem → one InventoryBatch.
 
-  function PurchaseItem({ id, purchaseId, productId, variantId = null, quantity = 0, unit = 'piece', unitPrice = 0, totalPrice = 0, batchNumber = null, expiryDate = null, receivedQuantity = 0, receivedAt = null, createdAt }) {
+  function PurchaseItem({ id, purchaseId, productId, variantId = null, quantity = 0, unit = 'piece', unitPrice = 0, totalPrice = 0, batchNumber = null, expiryDate = null, receivedQuantity = 0, receivedAt = null, inventoryBatchId = null, createdAt }) {
     return {
       id, purchaseId, productId, variantId,
       quantity, unit, unitPrice, totalPrice,
       batchNumber, expiryDate,
       receivedQuantity,
       receivedAt,
+      inventoryBatchId,
       createdAt: createdAt || Timestamp()
     };
   }
 
-  // ── Supplier (DORMANT) ────────────────────────────────────
+  // ── Supplier ────────────────────────────────────────────
+  // Architecture: Supplier → Purchase → InventoryBatch → Product
+  // One product can have many suppliers (with different purchase prices).
+  // Never store supplier inside Product permanently.
+  // DORMANT — implementation waits until Supplier module begins.
 
   function Supplier({ id, name, contactPerson = null, phone = null, email = null, address = {}, gstNumber = null, paymentTerms = null, isActive = true, createdAt, updatedAt }) {
     return {
@@ -203,35 +357,101 @@ const Schema = (function () {
   }
 
   // ── Order Item ────────────────────────────────────────────
+  // Stores the selected unit and computed price at time of add.
+  // Pricing is calculated by ProductService, not the UI.
+  // Future: returnedQty/returnReason support Return orders.
 
-  function OrderItem({ productId, variantId = null, name, sku = null, locationId = null, rack = null, row = null, col = null, qty = 1, unit = 'piece', grade = null, unitPrice = null, totalPrice = null }) {
+  function OrderItem({ productId, variantId = null, name, sku = null, locationId = null, rack = null, row = null, col = null, qty = 1, unit = 'piece', unitLabel = 'Piece', unitPrice = 0, totalPrice = 0, variant = null, variantLabel = '', returnedQty = null, returnReason = null }) {
     return {
       productId, variantId, name, sku,
       locationId, rack, row, col,
-      qty, unit, grade, unitPrice, totalPrice
+      qty, unit, unitLabel, unitPrice, totalPrice,
+      variant, variantLabel,
+      returnedQty, returnReason
     };
   }
 
-  const UNITS = {
-    piece:    { id: 'piece',    label: 'Piece',    type: 'count', symbol: 'pc' },
-    gram:     { id: 'gram',     label: 'Gram',      type: 'weight', symbol: 'g' },
-    kilogram: { id: 'kilogram', label: 'Kilogram',  type: 'weight', symbol: 'kg' },
-    meter:    { id: 'meter',    label: 'Meter',     type: 'length', symbol: 'm' },
-    foot:     { id: 'foot',     label: 'Foot',      type: 'length', symbol: 'ft' },
-    coil:     { id: 'coil',     label: 'Coil',      type: 'count',  symbol: 'coil' },
-    ml:       { id: 'ml',       label: 'Millilitre', type: 'volume', symbol: 'ml' },
-    liter:    { id: 'liter',    label: 'Litre',     type: 'volume', symbol: 'L' },
-    can:      { id: 'can',      label: 'Can',       type: 'count',  symbol: 'can' },
-    bottle:   { id: 'bottle',   label: 'Bottle',    type: 'count',  symbol: 'bot' },
-    roll:     { id: 'roll',     label: 'Roll',      type: 'count',  symbol: 'roll' },
-    sheet:    { id: 'sheet',    label: 'Sheet',     type: 'count',  symbol: 'sheet' },
-    pack:     { id: 'pack',     label: 'Pack',      type: 'count',  symbol: 'pack' },
-    box:      { id: 'box',      label: 'Box',       type: 'count',  symbol: 'box' },
-    tube:     { id: 'tube',     label: 'Tube',      type: 'count',  symbol: 'tube' },
-    set:      { id: 'set',      label: 'Set',       type: 'count',  symbol: 'set' },
-    pair:     { id: 'pair',     label: 'Pair',      type: 'count',  symbol: 'pair' },
-    bundle:   { id: 'bundle',   label: 'Bundle',    type: 'count',  symbol: 'bundle' }
+  // ── Suggestion (AI Integration) ─────────────────────────
+  // AI never edits data directly. AI only recommends.
+  // Flow: AI → Suggestion → User Approves → Execute
+  // Each suggestion captures: what changed, why, confidence.
+
+  const SUGGESTION_TYPES = {
+    PRODUCT_EDIT:    'product_edit',
+    PRICE_CHANGE:    'price_change',
+    STOCK_ADJUST:    'stock_adjust',
+    NEW_PRODUCT:     'new_product',
+    KEYWORD_ADD:     'keyword_add',
+    VARIANT_UPDATE:  'variant_update',
   };
+
+  const SUGGESTION_STATUS = {
+    PENDING:  'pending',
+    APPROVED: 'approved',
+    REJECTED: 'rejected',
+    EXPIRED:  'expired',
+    EXECUTED: 'executed',
+  };
+
+  function Suggestion({ id, type, entityType = 'product', entityId = null, currentData = null, suggestedData = null, reason = '', confidence = 0, status = 'pending', reviewedBy = null, reviewedAt = null, executedAt = null, createdAt, updatedAt }) {
+    return {
+      id, type, entityType, entityId,
+      currentData,
+      suggestedData,
+      reason,
+      confidence,           // 0.0 — 1.0
+      status,
+      reviewedBy,
+      reviewedAt,
+      executedAt,
+      createdAt: createdAt || Timestamp(),
+      updatedAt: updatedAt || Timestamp()
+    };
+  }
+
+  // ── Audit Log ──────────────────────────────────────────
+  // Every important action creates a log entry.
+  // Reports will later read these logs.
+  // AI never writes directly — AI creates Suggestion, user approves, then audit log records it.
+
+  const AUDIT_ACTIONS = {
+    SALE:              'sale',
+    PURCHASE:          'purchase',
+    STOCK_MOVEMENT:    'stock_movement',
+    PRICE_CHANGE:      'price_change',
+    ORDER_STATUS:      'order_status',
+    USER_ACTION:       'user_action',
+    SUGGESTION_APPROVE:'suggestion_approve',
+    SUGGESTION_REJECT: 'suggestion_reject',
+  };
+
+  function AuditLog({ id, action, entityType = null, entityId = null, userId = null, before = null, after = null, metadata = {}, createdAt }) {
+    return {
+      id, action, entityType, entityId, userId,
+      before,               // snapshot before change
+      after,                // snapshot after change
+      metadata,             // extra context (product name, order ref, etc.)
+      createdAt: createdAt || Timestamp()
+    };
+  }
+
+  // ── Product Stats (Behavior Memory) ─────────────────────
+  // One row per product. Updated incrementally on order completion.
+  // Storage bounded by catalog size, not order volume.
+  // Powers sortProductsByPriority with O(1) per product lookup.
+
+  function ProductStats({ id, productId, orderCount = 0, totalQtyOrdered = 0, lastOrderedAt = null, recencyScore = 0, coOccurrence = {}, createdAt, updatedAt }) {
+    return {
+      id, productId,
+      orderCount,
+      totalQtyOrdered,
+      lastOrderedAt,
+      recencyScore,           // EMA — decayed lazily at read time
+      coOccurrence,           // { otherProductId: count }, capped to top 10
+      createdAt: createdAt || Timestamp(),
+      updatedAt: updatedAt || Timestamp()
+    };
+  }
 
   // ── PUBLIC API ────────────────────────────────────────────
   return {
@@ -243,6 +463,7 @@ const Schema = (function () {
     Location,
     ProductLocation,
     Inventory,
+    InventoryBatch,
     Purchase,
     PurchaseItem,
     Supplier,
@@ -250,7 +471,17 @@ const Schema = (function () {
     User,
     StoreSettings,
     OrderItem,
+    Suggestion,
+    SUGGESTION_TYPES,
+    SUGGESTION_STATUS,
+    AuditLog,
+    AUDIT_ACTIONS,
+    ProductStats,
+
+    // Measurement System
     UNITS,
+    MEASUREMENT_TYPES,
+    UNIT_DEFAULTS,
 
     // Enums for reference
     PURCHASE_STATUS: ['draft', 'ordered', 'received', 'cancelled'],

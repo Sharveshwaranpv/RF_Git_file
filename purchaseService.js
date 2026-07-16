@@ -128,29 +128,54 @@ const PurchaseService = (function () {
   }
 
   // ── RECEIVING / GRN ─────────────────────────────────────
+  // When items are received, create InventoryBatch for each line item.
 
   function receiveItems(purchaseId, receivedItems) {
     const purchase = getPurchase(purchaseId);
     if (!purchase) return { success: false, error: 'Purchase not found' };
 
+    const results = [];
+
     for (const rec of receivedItems) {
       const item = DBAdapter.read(ITEMS_COLLECTION, rec.itemId);
       if (!item) continue;
 
+      // Create InventoryBatch for this received item
+      let batchResult = null;
+      if (rec.receivedQuantity > 0 && typeof InventoryService !== 'undefined') {
+        batchResult = InventoryService.receiveBatch({
+          productId: item.productId,
+          variantId: item.variantId,
+          supplierId: purchase.supplierId,
+          purchaseId: purchaseId,
+          purchaseItemId: item.id,
+          batchNumber: item.batchNumber || null,
+          quantityReceived: rec.receivedQuantity,
+          costPrice: item.unitPrice,
+          unit: item.unit,
+          expiryDate: item.expiryDate || null
+        });
+      }
+
+      // Update PurchaseItem with received info + batch link
       DBAdapter.write(ITEMS_COLLECTION, rec.itemId, {
         ...item,
         receivedQuantity: rec.receivedQuantity,
-        receivedAt: new Date().toISOString()
+        receivedAt: new Date().toISOString(),
+        inventoryBatchId: batchResult && batchResult.batch ? batchResult.batch.id : null
       });
+
+      results.push({ itemId: item.id, batch: batchResult ? batchResult.batch : null });
     }
 
+    // Check if all items fully received
     const items = getPurchaseItems(purchaseId);
     const allReceived = items.every(function(i) { return i.receivedQuantity >= i.quantity; });
     if (allReceived) {
       updatePurchase(purchaseId, { status: 'received' });
     }
 
-    return { success: true };
+    return { success: true, results: results };
   }
 
   // ── INTERNAL ──────────────────────────────────────────────

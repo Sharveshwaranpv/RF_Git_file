@@ -3,9 +3,14 @@
 //  Delegates to DBAdapter for unified storage.
 //  Maintains backward compatibility with OrderManager.
 //  Future: remove this file when all modules use DBAdapter directly.
+//  Added: write debouncing — rapid saves collapse into one write.
 // ============================================================
 
 const STORAGE_KEY = 'rackfinder_orders_v2';
+const DEBOUNCE_MS = 300; // collapse saves within 300ms of each other
+
+let _pendingSave = null;
+let _pendingData = null;
 
 const storage = {
   // ── Load All Data ─────────────────────────────────────────
@@ -63,29 +68,29 @@ const storage = {
     }
   },
 
-  // ── Save All Data ───────────────────────────────────────
+  // ── Save All Data (debounced) ─────────────────────────────
+  // Multiple rapid calls within DEBOUNCE_MS collapse into one write.
+  // This prevents N writes during rapid stepper taps in the Sales Panel.
 
   saveAll(data) {
-    try {
-      // Save to legacy key for OrderManager compatibility
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    _pendingData = data;
+    if (_pendingSave) clearTimeout(_pendingSave);
+    _pendingSave = setTimeout(() => {
+      _saveImmediate(_pendingData);
+      _pendingSave = null;
+      _pendingData = null;
+    }, DEBOUNCE_MS);
+    return true;
+  },
 
-      // Also sync to DBAdapter for future unified queries
-      if (data.orders) {
-        DBAdapter.seed('orders', data.orders.map(o => _orderToSchema(o)));
-      }
-      if (data.completedOrders) {
-        DBAdapter.seed('completedOrders', data.completedOrders.map(o => _orderToSchema(o)));
-      }
-      if (data.trashOrders) {
-        DBAdapter.seed('trashOrders', data.trashOrders.map(o => _orderToSchema(o)));
-      }
+  // ── Force immediate save (bypass debounce) ────────────────
 
-      return true;
-    } catch (e) {
-      console.error('Storage save error:', e);
-      return false;
+  saveNow(data) {
+    if (_pendingSave) {
+      clearTimeout(_pendingSave);
+      _pendingSave = null;
     }
+    return _saveImmediate(data || _pendingData);
   },
 
   // ── Legacy compatibility ──────────────────────────────────
@@ -113,11 +118,33 @@ const storage = {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'rackfinder-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.download = 'storepilot-backup-' + new Date().toISOString().slice(0, 10) + '.json';
     a.click();
     URL.revokeObjectURL(url);
   }
 };
+
+// ── INTERNAL: Actual write (called by debounce timer) ───────
+
+function _saveImmediate(data) {
+  if (!data) return false;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    if (data.orders) {
+      DBAdapter.seed('orders', data.orders.map(o => _orderToSchema(o)));
+    }
+    if (data.completedOrders) {
+      DBAdapter.seed('completedOrders', data.completedOrders.map(o => _orderToSchema(o)));
+    }
+    if (data.trashOrders) {
+      DBAdapter.seed('trashOrders', data.trashOrders.map(o => _orderToSchema(o)));
+    }
+    return true;
+  } catch (e) {
+    console.error('Storage save error:', e);
+    return false;
+  }
+}
 
 // ── INTERNAL: Seed DBAdapter with normalized data ───────────
 
@@ -145,7 +172,7 @@ function _orderToSchema(order) {
     phone: order.phone || '',
     notes: order.notes || '',
     items: (order.items || []).map(item => ({
-      productId: item.productId ? 'prod_' + item.productId : null,
+      productId: item.productId ? (String(item.productId).startsWith('prod_') ? item.productId : 'prod_' + item.productId) : null,
       variantId: null,
       name: item.name,
       sku: null,

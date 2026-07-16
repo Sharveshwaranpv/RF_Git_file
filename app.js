@@ -75,6 +75,14 @@ function updateSidebarActiveState() {
   if (navProducts) {
     navProducts.classList.toggle('active', currentView === 'productSearchView' && productSearchCategory === 'All');
   }
+  const navInventory = document.getElementById('sidebarInventory');
+  if (navInventory) {
+    navInventory.classList.toggle('active', currentView === 'inventoryView');
+  }
+  const navHistory = document.getElementById('sidebarNavHistory');
+  if (navHistory) {
+    navHistory.classList.toggle('active', currentView === 'historyView');
+  }
 
   // Update category items structure
   renderSidebarCategories();
@@ -153,10 +161,7 @@ function renderSidebarCategories() {
 }
 
 window.showProductSearchAll = function () {
-  productSearchCategory = 'All';
-  productSearchSubcategory = 'All';
-  productSearchQuery = '';
-  showProductSearch();
+  showProductSearch({ category: 'All', subcategory: 'All', query: '' });
 };
 
 
@@ -165,13 +170,33 @@ window.showProductSearchAll = function () {
 function initServices() {
   // Phase 1: ProductService auto-initializes from database.js
   // InventoryService and PurchaseService are dormant until activated
-  console.log('[RackFinder] Phase 1 services initialized');
+  console.log('[StorePilot] Phase 1 services initialized');
+
+  // Phase 2: Try to connect Firestore
+  if (typeof FirebaseConfig !== 'undefined') {
+    const connected = FirebaseConfig.init();
+    if (connected && typeof DBAdapter !== 'undefined') {
+      DBAdapter.connectFirestore(FirebaseConfig.getDb());
+    }
+  }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   initServices();
   const saved = storage.loadAll();
   OrderManager.init(saved);
+  if (typeof ProductStatsService !== 'undefined') ProductStatsService.init();
+
+  // Async: try loading products from Firestore (UI already works from local cache)
+  if (typeof ProductService !== 'undefined' && typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
+    ProductService.loadProductsFromFirestore().then(ok => {
+      if (ok) {
+        console.log('[StorePilot] Products loaded from Firestore — UI refreshed');
+        // Re-render current view to reflect Firestore data
+        if (typeof renderProductSearchResults === 'function') renderProductSearchResults();
+      }
+    }).catch(() => {});
+  }
 
   // Set default active order if none is selected
   if (!OrderManager.getCurrentOrder()) {
@@ -214,9 +239,48 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Initialize Workspace Resizing
+  const workspaceEl = document.getElementById('orderWorkspace');
+  const resizerEl = document.getElementById('workspaceResizer');
+  if (workspaceEl && resizerEl) {
+    const storedWidth = localStorage.getItem('storepilot_workspace_width');
+    if (storedWidth) {
+      document.documentElement.style.setProperty('--workspace-w', storedWidth + 'px');
+    } else {
+      document.documentElement.style.setProperty('--workspace-w', '260px');
+    }
+
+    resizerEl.addEventListener('mousedown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      resizerEl.classList.add('resizing');
+      document.body.style.cursor = 'ew-resize';
+      workspaceEl.style.transition = 'none';
+
+      function onMouseMove(moveEvent) {
+        let newWidth = window.innerWidth - moveEvent.clientX;
+        if (newWidth < 180) newWidth = 180;
+        if (newWidth > window.innerWidth * 0.8) newWidth = window.innerWidth * 0.8;
+        document.documentElement.style.setProperty('--workspace-w', newWidth + 'px');
+        localStorage.setItem('storepilot_workspace_width', newWidth);
+      }
+
+      function onMouseUp() {
+        document.removeEventListener('mousemove', onMouseMove);
+        document.removeEventListener('mouseup', onMouseUp);
+        resizerEl.classList.remove('resizing');
+        document.body.style.cursor = '';
+        workspaceEl.style.transition = '';
+      }
+
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+    });
+  }
+
   showProductSearch();
   initLocationToggle();
-  console.log('[RackFinder] Phase 2.1 initialized. Active orders:', OrderManager.getAllOrders().length,
+  console.log('[StorePilot] Phase 2.1 initialized. Active orders:', OrderManager.getAllOrders().length,
     'History:', OrderManager.getCompletedOrders().length,
     'Trash:', OrderManager.getTrashOrders().length);
 });
@@ -227,27 +291,54 @@ function saveScroll() {
   scrollMemory[currentView] = window.scrollY;
 }
 
+function pushNavigationState() {
+  const currentOrderId = OrderManager.getCurrentOrder()?.id;
+  const currentState = {
+    view: currentView,
+    orderId: (currentView === 'orderDetailView' || currentView === 'searchView') ? currentOrderId : null,
+    historyTab: currentView === 'historyView' ? historyActiveTab : null,
+    productSearchCategory: productSearchCategory,
+    productSearchSubcategory: productSearchSubcategory,
+    productSearchQuery: productSearchQuery
+  };
+  
+  if (navigationHistory.length > 0) {
+    const top = navigationHistory[navigationHistory.length - 1];
+    const isSame = top.view === currentState.view &&
+                   top.orderId === currentState.orderId &&
+                   top.historyTab === currentState.historyTab &&
+                   top.productSearchCategory === currentState.productSearchCategory &&
+                   top.productSearchSubcategory === currentState.productSearchSubcategory &&
+                   top.productSearchQuery === currentState.productSearchQuery;
+    if (isSame) return;
+  }
+  
+  navigationHistory.push(currentState);
+}
+
+function updateBackButtonVisibility() {
+  const btns = document.querySelectorAll('.btn-back');
+  btns.forEach(btn => {
+    btn.style.display = 'flex';
+  });
+}
+
 function switchTo(viewName, params = {}, isBack = false) {
   saveScroll();
 
   if (!isBack) {
-    const currentOrderId = OrderManager.getCurrentOrder()?.id;
-    const currentState = {
-      view: currentView,
-      orderId: (currentView === 'orderDetailView' || currentView === 'searchView') ? currentOrderId : null,
-      historyTab: currentView === 'historyView' ? historyActiveTab : null
-    };
+    pushNavigationState();
+  }
 
-    const targetOrderId = params.orderId || null;
-    const targetTab = params.tab || null;
-
-    const isDifferentView = currentView !== viewName;
-    const isDifferentOrder = (viewName === 'orderDetailView' || viewName === 'searchView') && (currentState.orderId !== targetOrderId);
-    const isDifferentTab = (viewName === 'historyView') && (currentState.historyTab !== targetTab);
-
-    if (isDifferentView || isDifferentOrder || isDifferentTab) {
-      navigationHistory.push(currentState);
-    }
+  if (params.category !== undefined) {
+    productSearchCategory = params.category;
+    SearchManager.setCategory(productSearchCategory);
+  }
+  if (params.subcategory !== undefined) {
+    productSearchSubcategory = params.subcategory;
+  }
+  if (params.query !== undefined) {
+    productSearchQuery = params.query;
   }
 
   currentView = viewName;
@@ -255,6 +346,7 @@ function switchTo(viewName, params = {}, isBack = false) {
   updateSidebarActiveState();
   updateWorkspaceLayout();
   window.scrollTo({ top: scrollMemory[viewName], behavior: 'instant' });
+  updateBackButtonVisibility();
 }
 
 // Track scroll position for Home Page and Customer Orders
@@ -268,8 +360,17 @@ window.addEventListener('scroll', () => {
 
 // ── PRODUCT SEARCH (DEFAULT LANDING PAGE) ───────────────
 
-function showProductSearch(isBack = false) {
-  switchTo('productSearchView', {}, isBack);
+function showProductSearch(params = {}, isBack = false) {
+  let actualParams = {};
+  let actualIsBack = false;
+  if (typeof params === 'boolean') {
+    actualIsBack = params;
+  } else {
+    actualParams = params;
+    actualIsBack = isBack;
+  }
+
+  switchTo('productSearchView', actualParams, actualIsBack);
   UIRenderer.hidePickingList();
 
   const input = document.getElementById('productSearchInput');
@@ -300,13 +401,7 @@ function onProductSearchInput() {
 
 window._setProductCategory = function (cat) {
   const isSame = productSearchCategory === cat;
-  if (isSame) {
-    productSearchCategory = 'All';
-  } else {
-    productSearchCategory = cat;
-  }
-  productSearchSubcategory = 'All'; // Reset subcategory when category changes
-  SearchManager.setCategory(productSearchCategory);
+  const targetCat = isSame ? 'All' : cat;
 
   // Directly update classes in DOM to trigger smooth CSS animations
   const groups = document.querySelectorAll('.sidebar-cat-group');
@@ -337,14 +432,13 @@ window._setProductCategory = function (cat) {
   });
 
   requestAnimationFrame(() => {
-    showProductSearch();
+    showProductSearch({ category: targetCat, subcategory: 'All' });
     if (window.innerWidth <= 768) closeSidebar();
   });
 };
 
 window._setProductSubcategory = function (subcat) {
-  productSearchSubcategory = subcat;
-  showProductSearch();
+  showProductSearch({ subcategory: subcat });
   if (window.innerWidth <= 768) closeSidebar();
 };
 
@@ -385,58 +479,21 @@ function renderProductSearchResults() {
 
 // Sort products by priority: recently ordered first, then by category popularity
 function sortProductsByPriority(products) {
-  // Get all order items to determine product popularity
-  const allOrders = OrderManager.getAllOrders();
-  const completedOrders = OrderManager.getCompletedOrders();
-  const allItems = [...allOrders, ...completedOrders].flatMap(o => o.items || []);
-
-  // Build a map of productId -> last ordered timestamp and total order count
-  const productStats = {};
-  allItems.forEach(item => {
-    if (!productStats[item.productId]) {
-      productStats[item.productId] = { count: 0, lastOrdered: 0 };
-    }
-    productStats[item.productId].count += item.qty || 1;
-  });
-
-  // Also track from completed orders for last ordered time
-  [...completedOrders].forEach(o => {
-    (o.items || []).forEach(item => {
-      if (productStats[item.productId]) {
-        const orderTime = new Date(o.completedAt || o.createdAt).getTime();
-        if (orderTime > productStats[item.productId].lastOrdered) {
-          productStats[item.productId].lastOrdered = orderTime;
-        }
-      }
-    });
-  });
-
   // Category priority for high-demand products (common hardware store categories)
   const categoryPriority = {
-    'Hardware': 1,
-    'Paint': 2,
-    'Electrical': 3,
-    'Plumbing': 4,
-    'Fasteners': 5,
-    'Tools': 6,
-    'Chemicals': 7,
-    'Accessories': 8,
-    'Materials': 9
+    'Hardware': 1, 'Paint': 2, 'Electrical': 3, 'Plumbing': 4,
+    'Fasteners': 5, 'Tools': 6, 'Chemicals': 7, 'Accessories': 8, 'Materials': 9
   };
 
   return [...products].sort((a, b) => {
-    const statsA = productStats[a.id];
-    const statsB = productStats[b.id];
+    const statsA = typeof ProductStatsService !== 'undefined' ? ProductStatsService.getRankScore(a.id) : { score: 0, count: 0 };
+    const statsB = typeof ProductStatsService !== 'undefined' ? ProductStatsService.getRankScore(b.id) : { score: 0, count: 0 };
 
-    // 1. Recently ordered first
-    if (statsA && statsB) {
-      if (statsB.lastOrdered !== statsA.lastOrdered) {
-        return statsB.lastOrdered - statsA.lastOrdered;
-      }
-      return statsB.count - statsA.count;
-    }
-    if (statsA && !statsB) return -1;
-    if (!statsA && statsB) return 1;
+    // 1. Recently ordered first (decayed recency score)
+    if (statsA.score !== statsB.score) return statsB.score - statsA.score;
+    if (statsA.count !== statsB.count) return statsB.count - statsA.count;
+    if (statsA.count > 0 && statsB.count === 0) return -1;
+    if (statsA.count === 0 && statsB.count > 0) return 1;
 
     // 2. Fall back to category priority
     const priA = categoryPriority[a.cat] || 99;
@@ -492,8 +549,9 @@ function addProductToActiveOrder(orderId) {
   const unitId = unitSelect ? unitSelect.value : 'piece';
   const gradeEl = document.getElementById('mGradeSelect');
   const grade = (selectedProduct.cat === 'Plumbing' && gradeEl) ? gradeEl.value : null;
+  const variant = _getModalVariant();
   
-  const result = OrderManager.addItem(orderId, selectedProduct, qty, unitId, grade);
+  const result = OrderManager.addItem(orderId, selectedProduct, qty, unitId, grade, variant);
   storage.saveAll(OrderManager.toJSON());
 
   const order = OrderManager.getOrder(orderId);
@@ -593,8 +651,10 @@ function renderOrderWorkspace() {
         const name = o.customerName || 'Walk-in';
         return `
           <button class="sidebar-item${isActive ? ' active' : ''}" onclick="event.stopPropagation(); window._wsSelectOrder(${o.id})" style="padding: 6px 10px; font-size: 12px; font-weight: 500; height: 32px; display: flex; justify-content: space-between; align-items: center; border: none; background: transparent; width: 100%; border-radius: var(--radius-sm); text-align: left; cursor: pointer;">
-            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; display: flex; align-items: center;">
-              <i class="ti ti-file-invoice" aria-hidden="true" style="font-size: 14px; margin-right: 6px; flex-shrink: 0;"></i>${name}
+            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px; display: flex; align-items: center; gap: 4px;">
+              <i class="ti ti-file-invoice" aria-hidden="true" style="font-size: 14px; flex-shrink: 0;"></i>
+              <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 90px;">${name}</span>
+              <i class="ti ti-pencil" onclick="event.stopPropagation(); window._wsEditCustomerNamePrompt(${o.id})" style="font-size:11px; opacity:0.6; cursor:pointer;" title="Edit name"></i>
             </span>
             <span style="font-size: 10px; opacity: 0.8; font-family: var(--mono); flex-shrink: 0;">Ref: ${o.ref}</span>
           </button>
@@ -626,7 +686,12 @@ function renderOrderWorkspace() {
   const items = order.items || [];
   const totalCount = items.reduce((sum, item) => sum + item.qty, 0);
 
-  if (itemsHeaderEl) itemsHeaderEl.textContent = `Order Items — ${name}`;
+  if (itemsHeaderEl) {
+    itemsHeaderEl.innerHTML = `
+      <span>Order Items — ${name}</span>
+      <i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(${order.id})" style="font-size:11px; margin-left:6px; cursor:pointer; opacity:0.6; display:inline-block; vertical-align:middle;" title="Edit customer name"></i>
+    `;
+  }
   if (totalItemsEl) totalItemsEl.textContent = totalCount;
   if (collapsedCountEl) collapsedCountEl.textContent = totalCount;
 
@@ -647,6 +712,7 @@ function renderOrderWorkspace() {
             <div class="order-workspace-item-info" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
               <div class="order-workspace-item-name" style="font-weight: 600; font-size: 13px; color: var(--text);">
                 ${item.name}${item.grade ? ` <span style="font-weight: normal; color: var(--text-3); font-size: 11px;">(${item.grade})</span>` : ''}
+                ${item.variantLabel ? `<div class="order-item-variant">${item.variantLabel}</div>` : ''}
                 <div style="font-size: 10px; font-weight: normal; color: var(--text-3); margin-top: 2px;">
                   ₹${unitPrice.toFixed(2)}/${sym}
                 </div>
@@ -929,6 +995,17 @@ function goBack() {
   if (navigationHistory.length > 0) {
     const prevState = navigationHistory.pop();
     
+    if (prevState.productSearchCategory !== undefined) {
+      productSearchCategory = prevState.productSearchCategory;
+      SearchManager.setCategory(productSearchCategory);
+    }
+    if (prevState.productSearchSubcategory !== undefined) {
+      productSearchSubcategory = prevState.productSearchSubcategory;
+    }
+    if (prevState.productSearchQuery !== undefined) {
+      productSearchQuery = prevState.productSearchQuery;
+    }
+
     if (prevState.view === 'productSearchView') {
       showProductSearch(true);
     } else if (prevState.view === 'ordersListView') {
@@ -939,11 +1016,17 @@ function goBack() {
       openSearch(prevState.orderId, true);
     } else if (prevState.view === 'historyView') {
       showHistoryView(prevState.historyTab || 'completed', true);
+    } else if (prevState.view === 'inventoryView') {
+      window._showInventoryView(true);
     } else {
       showProductSearch(true);
     }
   } else {
-    showProductSearch();
+    productSearchCategory = 'All';
+    productSearchSubcategory = 'All';
+    productSearchQuery = '';
+    SearchManager.setCategory('All');
+    showProductSearch(true);
   }
 }
 
@@ -952,10 +1035,12 @@ window._goBack = goBack;
 // ── HOME NAVIGATION ─────────────────────────────────────
 
 function goHome() {
-  if (currentView === 'ordersListView') {
-    OrdersState.scrollY = window.scrollY;
-  }
-  showProductSearch();
+  navigationHistory = [];
+  productSearchCategory = 'All';
+  productSearchSubcategory = 'All';
+  productSearchQuery = '';
+  SearchManager.setCategory('All');
+  showProductSearch(true);
 }
 
 // ── HISTORY VIEW ──────────────────────────────────────────
@@ -1143,7 +1228,12 @@ function setOrderStatus(orderId, newStatus) {
   const success = OrderManager.setStatus(orderId, newStatus);
   if (!success) return;
 
-  storage.saveAll(OrderManager.toJSON());
+  // Use saveNow for completion (critical transition), debounced for others
+  if (newStatus === 'completed') {
+    storage.saveNow(OrderManager.toJSON());
+  } else {
+    storage.saveAll(OrderManager.toJSON());
+  }
 
   if (currentView === 'ordersListView') {
     const orders = OrderManager.getAllOrders();
@@ -1210,7 +1300,7 @@ function deleteOrder(orderId) {
   if (!confirm('Move this order to trash?')) return;
 
   OrderManager.deleteOrder(orderId);
-  storage.saveAll(OrderManager.toJSON());
+  storage.saveNow(OrderManager.toJSON());
   UIRenderer.showToast('Order moved to trash');
   UIRenderer.hidePickingList();
 
@@ -1250,7 +1340,7 @@ window._toggleOrderExpand = function (orderId) {
 window._deleteOrderFromList = function (orderId) {
   if (confirm('Move this order to trash? (Auto-deleted after 3 days)')) {
     OrderManager.deleteOrder(orderId);
-    storage.saveAll(OrderManager.toJSON());
+    storage.saveNow(OrderManager.toJSON());
     UIRenderer.showToast('Order moved to trash');
 
     const activeOrders = OrderManager.getAllOrders();
@@ -1365,6 +1455,7 @@ function handleAddToOrder() {
   const unitId = unitSelect ? unitSelect.value : 'piece';
   const gradeEl = document.getElementById('mGradeSelect');
   const grade = (selectedProduct.cat === 'Plumbing' && gradeEl) ? gradeEl.value : null;
+  const variant = _getModalVariant();
   const order = OrderManager.getCurrentOrder();
   
   if (!order) {
@@ -1377,7 +1468,7 @@ function handleAddToOrder() {
     return;
   }
 
-  const result = OrderManager.addItem(order.id, selectedProduct, qty, unitId, grade);
+  const result = OrderManager.addItem(order.id, selectedProduct, qty, unitId, grade, variant);
   storage.saveAll(OrderManager.toJSON());
 
   const name = order.customerName || 'Walk-in';
@@ -1637,7 +1728,7 @@ function _doExportOrderPDF(orderId) {
       ${totalRow}
     </tbody>
   </table>
-  <div class="footer">RackFinder — Hardware Store Operations</div>
+  <div class="footer">StorePilot — Hardware Store Operations</div>
   <div class="no-print">
     <button class="print-btn" onclick="window.print()">🖨 Print / Save as PDF</button>
   </div>
@@ -1701,7 +1792,7 @@ function exportPickingListPDF() {
     </thead>
     <tbody>${rows}</tbody>
   </table>
-  <div class="footer">RackFinder — Hardware Store Operations</div>
+  <div class="footer">StorePilot — Hardware Store Operations</div>
   <div class="no-print">
     <button class="print-btn" onclick="window.print()">🖨 Print / Save as PDF</button>
   </div>
@@ -1750,17 +1841,20 @@ window._onModalQtyChange = function () {
   if (!selectedProduct) return;
   const qtyEl = document.getElementById('mQtyValue');
   const unitSelect = document.getElementById('mUnitSelect');
-  const priceDisplay = document.getElementById('mPriceDisplay');
-  if (!qtyEl || !unitSelect || !priceDisplay) return;
+  const unitPriceLine = document.getElementById('mUnitPriceLine');
+  const totalPriceLine = document.getElementById('mTotalPriceLine');
+  if (!qtyEl || !unitSelect) return;
 
   const qty = parseFloat(qtyEl.value) || 0;
   const unitId = unitSelect.value || 'piece';
   
   const calc = ProductService.calculateLineItem(selectedProduct.id, qty, unitId);
   if (calc) {
-    priceDisplay.textContent = calc.displayText;
+    if (unitPriceLine) unitPriceLine.textContent = calc.unitLabel + ' @ ₹' + calc.unitPrice.toFixed(2) + '/' + calc.unitLabel;
+    if (totalPriceLine) totalPriceLine.textContent = '₹' + calc.totalPrice.toFixed(2);
   } else {
-    priceDisplay.textContent = '...';
+    if (unitPriceLine) unitPriceLine.textContent = '...';
+    if (totalPriceLine) totalPriceLine.textContent = '...';
   }
 };
 
@@ -1788,6 +1882,47 @@ window._onModalUnitChange = function () {
     }
   }
   
+  if (window._onModalQtyChange) {
+    window._onModalQtyChange();
+  }
+};
+
+// ── VARIANT DIMENSION HANDLERS ──────────────────────────────
+
+function _getModalVariant() {
+  if (!selectedProduct) return null;
+  const dims = selectedProduct.variantDimensions || [];
+  if (dims.length === 0) return null;
+
+  const variant = {};
+  let hasAny = false;
+  dims.forEach(dim => {
+    const sel = document.querySelector(`.variant-dim-select[data-dim-key="${dim.key}"]`);
+    if (sel && sel.value) {
+      variant[dim.key] = sel.value;
+      hasAny = true;
+    }
+  });
+  return hasAny ? variant : null;
+}
+
+window._onVariantDimChange = function (productId, dimKey, value) {
+  if (!selectedProduct || String(selectedProduct.id) !== String(productId)) return;
+
+  // Build current variant from all selects
+  const variant = _getModalVariant();
+
+  // Update the product's current variant
+  ProductService.setProductVariant(productId, variant);
+
+  // Update the variant label display
+  const mVariant = document.getElementById('mVariant');
+  if (mVariant) {
+    const label = ProductService.getVariantLabel(variant);
+    mVariant.textContent = label || '—';
+  }
+
+  // Recalculate pricing display
   if (window._onModalQtyChange) {
     window._onModalQtyChange();
   }
@@ -1866,4 +2001,330 @@ window._modalQtyCommitAndAdd = function () {
     const searchInput = document.getElementById('searchInput');
     if (searchInput) searchInput.focus();
   }, 50);
+};
+
+window._wsEditCustomerNamePrompt = function (orderId) {
+  const order = OrderManager.getOrder(orderId);
+  if (!order) return;
+  const currentName = order.customerName || '';
+  const newName = prompt('Enter Customer Name:', currentName);
+  if (newName !== null) {
+    order.customerName = newName.trim();
+    storage.saveAll(OrderManager.toJSON());
+    UIRenderer.showToast('Customer name updated', 'success');
+    
+    renderOrderSearchResults();
+    renderOrderWorkspace();
+    
+    if (currentView === 'orderDetailView') {
+      UIRenderer.renderOrderDetail(order, OrderManager.getStatusConfig, SearchManager.formatShort);
+    } else if (currentView === 'ordersListView') {
+      showOrdersList();
+    }
+    refreshPickingListIfVisible();
+  }
+};
+
+window._showInventoryView = function (isBack = false) {
+  switchTo('inventoryView', {}, isBack);
+  UIRenderer.hidePickingList();
+  renderInventoryTable();
+};
+
+function renderInventoryTable() {
+  const tbody = document.getElementById('inventoryTableBody');
+  if (!tbody) return;
+
+  const products = ProductService.getAllProducts();
+  const filterInput = document.getElementById('inventorySearchInput');
+  const query = filterInput ? filterInput.value.toLowerCase().trim() : '';
+
+  const filtered = products.filter(p => {
+    if (!query) return true;
+
+    const isLowStockQuery = query.includes('low') || query.includes('below 10') || query.includes('below10');
+    const isOverflowQuery = query.includes('overflow') || query.includes('stocks 100') || query.includes('overflowing');
+
+    if (isLowStockQuery) {
+      return (p.currentStock || 0) < 10;
+    }
+    if (isOverflowQuery) {
+      return (p.currentStock || 0) >= 100;
+    }
+
+    const name = (p.name || '').toLowerCase();
+    const cat = (p._cat || p.categoryId || '').toLowerCase();
+    const sub = (p.subCategory || p.subcategory || '').toLowerCase();
+    const brand = (p.brandName || p.brand || '').toLowerCase();
+    const id = String(p.id).toLowerCase();
+    const locStr = p.rack ? `${p.rack}${p.row ? '-('+p.row+','+(p.col || '')+')' : ''}`.toLowerCase() : '';
+
+    return name.includes(query) || 
+           cat.includes(query) || 
+           sub.includes(query) || 
+           brand.includes(query) || 
+           id.includes(query) ||
+           locStr.includes(query);
+  });
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="11" style="text-align:center; padding:24px; color:var(--text-3);">
+          No products found matching the query.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(p => {
+    const rawId = typeof p.id === 'string' && p.id.startsWith('prod_') ? p.id.substring(5) : p.id;
+    const locStr = p.rack ? `${p.rack}${p.row ? '-('+p.row+','+(p.col || '')+')' : ''}` : '';
+    const unitsStr = (p.allowedUnits || []).map(u => u.unitId).join(', ');
+
+    return `
+      <tr style="border-bottom:1px solid var(--border-light);">
+        <td style="padding:8px; font-family:var(--mono); color:var(--text-3); font-size:12px;">${rawId}</td>
+        <td style="padding:4px;">
+          <input type="text" value="${p.name || ''}" onchange="window._updateInvProduct('${p.id}', 'name', this.value)" style="width:100%; border:none; background:transparent; padding:6px; font-family:var(--sans); font-size:13px; color:var(--text);" />
+        </td>
+        <td style="padding:4px;">
+          <input type="text" value="${p._cat || p.categoryId || 'Hardware'}" onchange="window._updateInvProduct('${p.id}', 'cat', this.value)" style="width:100%; border:none; background:transparent; padding:6px; font-family:var(--sans); font-size:13px; color:var(--text);" />
+        </td>
+        <td style="padding:4px;">
+          <input type="text" value="${p.subCategory || p.subcategory || ''}" onchange="window._updateInvProduct('${p.id}', 'subCategory', this.value)" style="width:100%; border:none; background:transparent; padding:6px; font-family:var(--sans); font-size:13px; color:var(--text);" />
+        </td>
+        <td style="padding:4px;">
+          <input type="text" value="${locStr}" onchange="window._updateInvLocation('${p.id}', this.value)" placeholder="e.g. A-(1,a)" style="width:100%; border:none; background:transparent; padding:6px; font-family:var(--mono); font-size:12px; color:var(--text);" />
+        </td>
+        <td style="padding:4px;">
+          <input type="number" step="0.01" value="${p.sellingPrice || 0}" onchange="window._updateInvProduct('${p.id}', 'sellingPrice', this.value)" style="width:100%; border:none; background:transparent; padding:6px; font-family:var(--mono); font-size:13px; color:var(--text);" />
+        </td>
+        <td style="padding:4px;">
+          <input type="number" step="0.01" value="${p.purchasePrice || 0}" onchange="window._updateInvProduct('${p.id}', 'purchasePrice', this.value)" style="width:100%; border:none; background:transparent; padding:6px; font-family:var(--mono); font-size:13px; color:var(--text);" />
+        </td>
+        <td style="padding:4px;">
+          <input type="number" value="${p.currentStock || 0}" onchange="window._updateInvProduct('${p.id}', 'currentStock', this.value)" style="width:100%; border:none; background:transparent; padding:6px; font-family:var(--mono); font-size:13px; color:var(--text);" />
+        </td>
+        <td style="padding:4px;">
+          <input type="text" value="${p.grade || ''}" onchange="window._updateInvProduct('${p.id}', 'grade', this.value)" placeholder="e.g. 4kg" style="width:100%; border:none; background:transparent; padding:6px; font-family:var(--sans); font-size:13px; color:var(--text);" />
+        </td>
+        <td style="padding:4px;">
+          <input type="text" value="${unitsStr}" onchange="window._updateAllowedUnits('${p.id}', this.value)" placeholder="e.g. piece, gram" style="width:100%; border:none; background:transparent; padding:6px; font-family:var(--sans); font-size:13px; color:var(--text);" />
+        </td>
+        <td style="padding:8px; text-align:center;">
+          <button class="order-card-delete-btn" onclick="window._deleteInventoryProduct('${p.id}')" title="Delete product" style="border:none; background:transparent; cursor:pointer; color:var(--text-3); font-size:14px; transition:color 0.15s;">
+            <i class="ti ti-trash" aria-hidden="true"></i>
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  const tableEl = document.getElementById('inventoryTable');
+  if (tableEl) {
+    makeTableResizable(tableEl);
+  }
+}
+
+window.makeTableResizable = function (table) {
+  const cols = table.querySelectorAll('th');
+  cols.forEach(col => {
+    if (col.querySelector('.resizer')) return;
+
+    const resizer = document.createElement('div');
+    resizer.classList.add('resizer');
+    resizer.style.width = '6px';
+    resizer.style.height = '100%';
+    resizer.style.position = 'absolute';
+    resizer.style.right = '0';
+    resizer.style.top = '0';
+    resizer.style.cursor = 'col-resize';
+    resizer.style.userSelect = 'none';
+    resizer.style.zIndex = '1';
+    
+    col.style.position = 'relative';
+    col.appendChild(resizer);
+
+    let startX = 0;
+    let startWidth = 0;
+
+    function onMouseMove(e) {
+      const width = startWidth + (e.clientX - startX);
+      col.style.width = width + 'px';
+      col.style.minWidth = width + 'px';
+    }
+
+    function onMouseUp() {
+      document.removeEventListener('mousemove', onMouseMove);
+      document.removeEventListener('mouseup', onMouseUp);
+      resizer.classList.remove('resizing');
+    }
+
+    resizer.addEventListener('mousedown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      startX = e.clientX;
+      startWidth = col.offsetWidth;
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseup', onMouseUp);
+      resizer.classList.add('resizing');
+    });
+  });
+}
+
+window._filterInventoryTable = function () {
+  renderInventoryTable();
+};
+
+window._updateInvProduct = function (productId, field, value) {
+  const p = ProductService.getProduct(productId);
+  if (!p) return;
+
+  if (field === 'sellingPrice' || field === 'purchasePrice' || field === 'currentStock') {
+    p[field] = Number(value) || 0;
+  } else if (field === 'cat') {
+    p._cat = value;
+    p.categoryId = value.toLowerCase().replace(/\s+/g, '-');
+  } else if (field === 'subCategory') {
+    p.subCategory = value;
+    p.subcategory = value;
+  } else {
+    p[field] = value;
+  }
+
+  ProductService.saveProductsToDB();
+  UIRenderer.showToast('Product updated successfully', 'success');
+};
+
+window._updateInvLocation = function (productId, value) {
+  const p = ProductService.getProduct(productId);
+  if (!p) return;
+  
+  const match = value.match(/^([a-zA-Z0-9]+)-\((\d+),([a-zA-Z0-9])\)$/);
+  if (match) {
+    p.rack = match[1].toUpperCase();
+    p.row = parseInt(match[2], 10);
+    p.col = match[3].toLowerCase();
+  } else {
+    p.rack = value.trim();
+    p.row = null;
+    p.col = null;
+  }
+  
+  ProductService.saveProductsToDB();
+  UIRenderer.showToast('Product location updated', 'success');
+};
+
+window._updateAllowedUnits = function (productId, value) {
+  const p = ProductService.getProduct(productId);
+  if (!p) return;
+  
+  const unitNames = value.split(',').map(u => u.trim().toLowerCase()).filter(Boolean);
+  p.allowedUnits = unitNames.map(unitId => {
+    let baseUnit = 'piece';
+    let baseFactor = 1;
+    let step = 1;
+    let minQty = 1;
+    let price = p.sellingPrice;
+    
+    if (unitId === 'gram') {
+      baseUnit = 'gram';
+      baseFactor = 1;
+      step = 50;
+      minQty = 50;
+      price = p.sellingPrice / 50;
+    } else if (unitId === 'kilogram') {
+      baseUnit = 'gram';
+      baseFactor = 1000;
+      step = 1;
+      minQty = 1;
+      price = p.sellingPrice / 1000;
+    } else if (unitId === 'meter') {
+      baseUnit = 'meter';
+      baseFactor = 1;
+      step = 1;
+      minQty = 1;
+    } else if (unitId === 'foot') {
+      baseUnit = 'meter';
+      baseFactor = 0.3048;
+      step = 1;
+      minQty = 1;
+      price = p.sellingPrice / 0.3048;
+    }
+    
+    return {
+      unitId,
+      name: unitId.charAt(0).toUpperCase() + unitId.slice(1),
+      baseUnit,
+      baseFactor,
+      step,
+      minQty,
+      price
+    };
+  });
+  
+  ProductService.saveProductsToDB();
+  UIRenderer.showToast('Product units updated', 'success');
+};
+
+window._addNewInventoryProduct = function () {
+  const allProds = ProductService.getAllProducts();
+  let maxId = 0;
+  allProds.forEach(p => {
+    const numId = typeof p.id === 'string' && p.id.startsWith('prod_') ? parseInt(p.id.substring(5), 10) : p.id;
+    if (numId > maxId) maxId = numId;
+  });
+  const newId = maxId + 1;
+  const newRaw = {
+    id: newId,
+    name: 'New Product ' + newId,
+    cat: 'Hardware',
+    sub: 'General',
+    brand: 'Generic',
+    type: 'General',
+    unit: 'Piece',
+    purchasePrice: 0,
+    sellingPrice: 0,
+    gst: 18,
+    minStock: 5,
+    currentStock: 0,
+    supplier: '',
+    rack: 'A',
+    row: 1,
+    col: 'a',
+    grade: null
+  };
+  
+  const rawDb = JSON.parse(localStorage.getItem('rackfinder_product_database') || '[]');
+  rawDb.push(newRaw);
+  localStorage.setItem('rackfinder_product_database', JSON.stringify(rawDb));
+  
+  if (typeof PRODUCT_DATABASE !== 'undefined') {
+    PRODUCT_DATABASE.push(newRaw);
+  }
+  
+  ProductService.saveProductsToDB();
+  
+  UIRenderer.showToast('New product added', 'success');
+  renderInventoryTable();
+};
+
+window._deleteInventoryProduct = function (productId) {
+  if (!confirm('Are you sure you want to delete this product?')) return;
+  const rawDb = JSON.parse(localStorage.getItem('rackfinder_product_database') || '[]');
+  const numId = typeof productId === 'string' && productId.startsWith('prod_') ? parseInt(productId.substring(5), 10) : productId;
+  const filtered = rawDb.filter(p => p.id !== numId);
+  localStorage.setItem('rackfinder_product_database', JSON.stringify(filtered));
+  
+  if (typeof PRODUCT_DATABASE !== 'undefined') {
+    const idx = PRODUCT_DATABASE.findIndex(p => p.id === numId);
+    if (idx >= 0) PRODUCT_DATABASE.splice(idx, 1);
+  }
+  
+  ProductService.saveProductsToDB();
+  
+  UIRenderer.showToast('Product deleted', 'success');
+  renderInventoryTable();
 };

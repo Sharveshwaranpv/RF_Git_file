@@ -16,65 +16,6 @@ const ProductService = (function () {
   // Converts flat database.js records into schema-compliant shapes.
   // This is a bridge — when we migrate to Firebase, this goes away.
 
-  function _normalizeProduct(raw) {
-    // Brand: use explicit brand field if present, else heuristic fallback
-    const brandName = (raw.brand && raw.brand !== 'Various' && raw.brand !== 'Generic')
-      ? raw.brand
-      : _extractBrand(raw.name);
-    const brandId = brandName ? _slugify(brandName) : null;
-
-    // Category comes from cat; subCategory from subCat
-    const variantSchema = _buildVariantSchema(raw.cat, raw.subCat);
-
-    // Build display name: show brand and size if present and not already in name
-    const displayName = raw.name;
-
-    return {
-      // Schema.Product fields
-      id: 'prod_' + raw.id,
-      name: raw.name,
-      slug: _slugify(raw.name + '_' + raw.id),
-      description: raw.notes || '',
-      brandId: brandId,
-      brandName: brandName || null,
-      categoryId: _slugify(raw.cat),
-      subCategoryId: raw.subCat ? _slugify(raw.subCat) : null,
-      keywords: raw.kw || [],
-      barcode: null,
-      defaultSellingUnit: raw.sellingUnit || _guessDefaultUnit(raw.cat),
-      purchaseUnit: raw.purchaseUnit || null,
-      variantSchema: variantSchema,
-      isActive: raw.status !== 'inactive',
-
-      // New explicit fields from the new schema
-      variantType: raw.variantType || null,
-      size: null, // Removed separate size field
-      thicknessGrade: raw.thicknessGrade || null,
-      unitType: raw.unitType || null,
-      sellingUnit: raw.sellingUnit || null,
-      purchasePrice: raw.purchasePrice || null,
-      sellingPrice: raw.sellingPrice || null,
-      gst: raw.gst || null,
-      minStock: raw.minStock || null,
-      currentStock: raw.currentStock || null,
-      supplier: raw.supplier || null,
-      notes: raw.notes || null,
-
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-
-      // Backward-compatibility fields — keep for UI and OrderManager
-      _rawId: raw.id,
-      _cat: raw.cat,
-      _subCat: raw.subCat || null,
-      _rack: raw.rack || _getTempRack(raw.id),
-      _row: raw.row || _getTempRow(raw.id),
-      _col: raw.col || _getTempCol(raw.id),
-      _displayName: displayName,
-      _variantAttributes: _extractAttributes(raw),
-    };
-  }
-
   function _normalizeCategory(name) {
     return Schema.Category({
       id: _slugify(name),
@@ -118,112 +59,70 @@ const ProductService = (function () {
     });
   }
 
-  // ── TEMPORARY RACK LOCATIONS (development only) ────────────
-  // Generates deterministic, realistic rack locations for products
-  // that don't have real locations assigned yet.
-  // TODO: Remove or disable when real rack data is available.
+  // ── HEURISTIC HELPERS ──────────────────────────────────────
 
-  const TEMP_RACKS = ['A', 'B', 'C', 'D', 'E', 'F'];
-  const TEMP_ROWS  = [1, 2, 3, 4, 5];
-  const TEMP_COLS  = ['A', 'B', 'C', 'D', 'E', 'F'];
+  // ── VARIANT DIMENSIONS ──────────────────────────────────────
+  // Each product category has structured variant dimensions.
+  // Instead of a flat "variantType" string, products have multiple
+  // dimensions with selectable options.
 
-  function _getTempRack(productId) {
-    const idx = (productId * 7 + 3) % TEMP_RACKS.length;
-    return 'Rack ' + TEMP_RACKS[idx];
-  }
-
-  function _getTempRow(productId) {
-    const idx = (productId * 13 + 5) % TEMP_ROWS.length;
-    return TEMP_ROWS[idx];
-  }
-
-  function _getTempCol(productId) {
-    const idx = (productId * 11 + 2) % TEMP_COLS.length;
-    return TEMP_COLS[idx];
-  }
-
-  // ── HEURISTIC HELPERS (temporary, for database.js bridge) ──
-
-  function _extractBrand(name) {
-    const knownBrands = [
-      'Asian Paints', 'Birla Opus', 'Nerolac', 'Dr. Fixit',
-      'Anchor', 'GM', 'Havells', 'Finolex', 'Polycab',
-      'Philips', 'Pidilite', 'Sheenlac', 'Huntsman',
-      'Asian', 'Birla', 'Opus', 'Prince', 'Vavin', 'Watertec'
-    ];
-    for (const brand of knownBrands) {
-      if (name.includes(brand)) return brand;
-    }
-    return null;
-  }
-
-  // New: extract attributes from raw record (explicit fields take priority)
-  function _extractAttributes(raw) {
-    const attrs = {};
-    if (raw.variantType) attrs.variantType = raw.variantType;
-    if (raw.size) attrs.size = raw.size;
-    if (raw.thicknessGrade) attrs.grade = raw.thicknessGrade;
-    if (raw.brand && raw.brand !== 'Various') attrs.brand = raw.brand;
-    return attrs;
-  }
-
-  function _buildVariantSchema(category, subCategory) {
-    const schemas = {
+  function _buildVariantDimensions(category, subCategory) {
+    const dims = {
       'Hardware': [
-        { key: 'variantType', label: 'Type', type: 'select', options: ['Mild Steel', 'Cut-Off Wheel', 'Abrasive', 'Sand Paper'] },
-        { key: 'size', label: 'Size / Weight', type: 'text', options: [] }
+        { key: 'material', label: 'Material', options: ['Mild Steel', 'Stainless Steel', 'Carbon Steel'] },
+        { key: 'type', label: 'Type', options: ['Cut-Off Wheel', 'Abrasive', 'Sand Paper', 'Flap Disc'] },
       ],
       'Paint': [
-        { key: 'variantType', label: 'Type', type: 'select', options: ['Interior Paint', 'Exterior Paint', 'Wood Primer', 'Anti Rust', 'Wood Stain', 'Paint Thinner'] },
-        { key: 'size', label: 'Pack Size', type: 'select', options: ['250ml', '500ml', '1L', '4L', '10L', '20L'] }
+        { key: 'finish', label: 'Finish', options: ['Interior', 'Exterior', 'Primer', 'Wood Stain', 'Metallic'] },
+        { key: 'packSize', label: 'Pack Size', options: ['50ml', '100ml', '250ml', '500ml', '1L', '4L', '10L', '20L'] },
+      ],
+      'Primer': [
+        { key: 'finish', label: 'Finish', options: ['Wood Primer', 'Anti Rust', 'Red Oxide', 'Multi Surface'] },
+        { key: 'packSize', label: 'Pack Size', options: ['250ml', '500ml', '1L', '4L'] },
       ],
       'Plumbing': [
-        { key: 'variantType', label: 'Type', type: 'select', options: ['PVC', 'CPVC', 'UPVC', 'GI', 'Light', 'Heavy', 'Bib', 'Pillar', 'Angle'] },
-        { key: 'size', label: 'Size', type: 'text', options: [] }
+        { key: 'material', label: 'Material', options: ['PVC', 'CPVC', 'UPVC', 'GI', 'PPR'] },
+        { key: 'diameter', label: 'Diameter', options: ['1/2"', '3/4"', '1"', '1.25"', '1.5"', '2"'] },
+        { key: 'rating', label: 'Rating', options: ['Light', 'Heavy', 'Class A', 'Class B'] },
       ],
       'Electrical': [
-        { key: 'variantType', label: 'Type', type: 'select', options: ['Modular', 'LED', 'PVC', 'Nylon', 'Copper Wire'] },
-        { key: 'size', label: 'Rating / Size', type: 'text', options: [] }
+        { key: 'type', label: 'Type', options: ['Modular', 'LED', 'Conduit', 'Wire', 'MCB'] },
+        { key: 'rating', label: 'Rating', options: ['6A', '16A', '20A', '32A', '63A'] },
       ],
       'Fasteners': [
-        { key: 'variantType', label: 'Type', type: 'select', options: ['Nails', 'Hex', 'Coach', 'Expansion', 'Pop Rivet', 'Pan Head', 'HSS'] },
-        { key: 'size', label: 'Size', type: 'text', options: [] }
+        { key: 'type', label: 'Type', options: ['Nails', 'Hex Bolt', 'Coach Bolt', 'Expansion', 'Pop Rivet', 'Screw'] },
+        { key: 'size', label: 'Size', options: ['1"', '1.5"', '2"', '2.5"', '3"', '4"', '6"'] },
       ],
       'Tools': [
-        { key: 'variantType', label: 'Type', type: 'select', options: ['Hand Tool', 'Power Tool', 'Spirit Level', 'Manual'] },
-        { key: 'size', label: 'Size', type: 'text', options: [] }
+        { key: 'type', label: 'Type', options: ['Hand Tool', 'Power Tool', 'Spirit Level', 'Measuring'] },
       ],
       'Chemicals': [
-        { key: 'variantType', label: 'Type', type: 'select', options: ['Waterproofing', 'Bonding Agent', 'Adhesive', 'Lubricant', 'Sealant'] },
-        { key: 'size', label: 'Size / Weight', type: 'text', options: [] }
+        { key: 'type', label: 'Type', options: ['Waterproofing', 'Bonding Agent', 'Adhesive', 'Lubricant', 'Sealant', 'Thinner'] },
+        { key: 'packSize', label: 'Pack Size', options: ['100ml', '500ml', '1L', '5L', '20L'] },
       ],
       'Materials': [
-        { key: 'variantType', label: 'Type', type: 'select', options: ['Plaster of Paris', 'Wall Paint', 'Powder'] },
-        { key: 'size', label: 'Weight / Size', type: 'text', options: [] }
+        { key: 'type', label: 'Type', options: ['Plaster of Paris', 'Wall Putty', 'White Cement', 'Powder'] },
       ],
       'Accessories': [
-        { key: 'variantType', label: 'Type', type: 'select', options: ['Paint Brush', 'Cotton', 'Sponge', 'Foam'] },
-        { key: 'size', label: 'Size', type: 'text', options: [] }
-      ]
+        { key: 'type', label: 'Type', options: ['Paint Brush', 'Roller', 'Cotton', 'Sponge', 'Foam', 'Tape'] },
+        { key: 'size', label: 'Size', options: ['1"', '2"', '3"', '4"', '6"'] },
+      ],
     };
-    return schemas[category] || [
-      { key: 'size', label: 'Size', type: 'text', options: [] }
+
+    // Return structured dimensions, falling back to a generic "type" dimension
+    return dims[category] || [
+      { key: 'type', label: 'Type', options: [] }
     ];
   }
 
-  function _guessDefaultUnit(category) {
-    const unitMap = {
-      'Plumbing': 'piece',
-      'Paint': 'can',
-      'Electrical': 'piece',
-      'Hardware': 'piece',
-      'Fasteners': 'piece',
-      'Tools': 'piece',
-      'Chemicals': 'pack',
-      'Materials': 'bag',
-      'Accessories': 'piece'
-    };
-    return unitMap[category] || 'piece';
+  // Legacy alias — returns the old flat format for backward compat
+  function _buildVariantSchema(category, subCategory) {
+    return _buildVariantDimensions(category, subCategory).map(d => ({
+      key: d.key,
+      label: d.label,
+      type: 'select',
+      options: d.options
+    }));
   }
 
   function _slugify(str) {
@@ -233,290 +132,113 @@ const ProductService = (function () {
       .replace(/^_+|_+$/g, '');
   }
 
+  // ── MIGRATION LAYER ───────────────────────────────────────
+  // Pure 1:1 mapper. Each legacy record → one normalized product.
+  // No merging, no deduplication, no data transformation.
+  // The original PRODUCT_DATABASE is never modified.
+
+  // Maps legacy unit strings to central UNITS registry IDs
+  const _UNIT_MAP = {
+    'piece': 'piece', 'pc': 'piece',
+    'gram': 'gram', 'gm': 'gram', 'g': 'gram',
+    'kilogram': 'kilogram', 'kg': 'kilogram',
+    'meter': 'meter', 'm': 'meter',
+    'foot': 'feet', 'ft': 'feet',
+    'coil': 'coil',
+    'ml': 'ml', 'millilitre': 'ml',
+    'liter': 'liter', 'litre': 'liter', 'l': 'liter',
+    'can': 'can',
+    'bottle': 'bottle', 'bot': 'bottle',
+    'roll': 'roll',
+    'sheet': 'sheet',
+    'pack': 'pack',
+    'box': 'box',
+    'tube': 'tube',
+    'set': 'set',
+    'pair': 'pair',
+    'bundle': 'bundle',
+  };
+
+  // Derives sellingMethod from the unit type
+  function _deriveSellingMethod(unitId) {
+    const unit = Schema.UNITS[unitId];
+    if (!unit) return 'piece';
+    switch (unit.type) {
+      case Schema.MEASUREMENT_TYPES.WEIGHT: return 'weight';
+      case Schema.MEASUREMENT_TYPES.LENGTH: return 'length';
+      case Schema.MEASUREMENT_TYPES.VOLUME: return 'volume';
+      case Schema.MEASUREMENT_TYPES.AREA:   return 'area';
+      default: return 'piece';
+    }
+  }
+
+  function migrateProduct(raw) {
+    // Map legacy unit string to central unit ID
+    const rawUnit = (raw.unit || 'Piece').trim().toLowerCase();
+    const unitId = _UNIT_MAP[rawUnit] || 'piece';
+    const unitDef = Schema.UNITS[unitId] || Schema.UNITS.piece;
+    const defaults = Schema.UNIT_DEFAULTS[unitId] || Schema.UNIT_DEFAULTS.piece;
+
+    const price = parseFloat(raw.sellingPrice) || 0;
+
+    const allowedUnits = [{
+      unitId: unitId,
+      label: unitDef.label,
+      price: price,
+      minQty: defaults.minQty,
+      step: defaults.step,
+      precision: defaults.precision,
+      isDefault: true
+    }];
+
+    const sellingMethod = _deriveSellingMethod(unitId);
+
+    // Schema.Product returns a fixed shape — spread it, then attach
+    // backward-compat fields that downstream code depends on.
+    const base = Schema.Product({
+      id: 'prod_' + raw.id,
+      name: raw.name,
+      slug: _slugify(raw.name + '_' + raw.id),
+      brandId: raw.brand ? _slugify(raw.brand) : null,
+      categoryId: raw.cat ? _slugify(raw.cat) : null,
+      subCategoryId: raw.sub ? _slugify(raw.sub) : null,
+      keywords: raw.kw || [],
+      sellingMethod: sellingMethod,
+      allowedUnits: allowedUnits,
+      defaultSellingUnit: unitId,
+      variantDimensions: _buildVariantDimensions(raw.cat, raw.sub),
+      isActive: true,
+      purchasePrice: parseFloat(raw.purchasePrice) || null,
+      sellingPrice: price,
+      gst: parseFloat(raw.gst) || null,
+      minStock: parseInt(raw.minStock, 10) || null,
+      currentStock: parseInt(raw.currentStock, 10) || null,
+      supplier: raw.supplier || null,
+      rack: raw.rack || null,
+      row: raw.row || null,
+      col: raw.col || null,
+      variantType: raw.type || null,
+      brand: raw.brand || null,
+      subCat: raw.sub || null,
+    });
+
+    return {
+      ...base,
+      // Backward-compat fields used by searchProducts, toLegacyProduct,
+      // formatLocationShort, renderSearchResults, _ensureCache, etc.
+      _rawId: raw.id,
+      _cat: raw.cat,
+      _subCat: raw.sub || null,
+      _rack: raw.rack || null,
+      _row: raw.row || null,
+      _col: raw.col || null,
+      _displayName: raw.name,
+    };
+  }
+
   function migrateLegacyProducts(rawDb) {
     if (!rawDb || !Array.isArray(rawDb)) return [];
-    
-    const groups = new Map();
-    for (const raw of rawDb) {
-      const key = `${raw.name.trim()}||${raw.brand || 'Generic'}||${raw.type || ''}`;
-      if (!groups.has(key)) {
-        groups.set(key, []);
-      }
-      groups.get(key).push(raw);
-    }
-    
-    const mergedList = [];
-    for (const [key, items] of groups.entries()) {
-      const primary = items[0];
-      const allowedUnits = [];
-      
-      for (const item of items) {
-        let uStr = (item.unit || 'Piece').trim().toLowerCase();
-        let unitId = 'piece';
-        if (uStr === 'piece' || uStr === 'pc') unitId = 'piece';
-        else if (uStr === 'gram' || uStr === 'gm' || uStr === 'g') unitId = 'gram';
-        else if (uStr === 'kilogram' || uStr === 'kg') unitId = 'kilogram';
-        else if (uStr === 'meter' || uStr === 'm') unitId = 'meter';
-        else if (uStr === 'foot' || uStr === 'ft') unitId = 'foot';
-        else if (uStr === 'coil') unitId = 'coil';
-        else if (uStr === 'ml' || uStr === 'millilitre') unitId = 'ml';
-        else if (uStr === 'liter' || uStr === 'litre' || uStr === 'l') unitId = 'liter';
-        else if (uStr === 'can') unitId = 'can';
-        else if (uStr === 'bottle' || uStr === 'bot') unitId = 'bottle';
-        else if (uStr === 'roll') unitId = 'roll';
-        else if (uStr === 'sheet') unitId = 'sheet';
-        else if (uStr === 'pack') unitId = 'pack';
-        else if (uStr === 'box') unitId = 'box';
-        else if (uStr === 'tube') unitId = 'tube';
-        else if (uStr === 'set') unitId = 'set';
-        else if (uStr === 'pair') unitId = 'pair';
-        else if (uStr === 'bundle') unitId = 'bundle';
-        else unitId = uStr; // fallback
-        
-        // Skip duplicate unitId definitions for the same product group
-        if (allowedUnits.some(au => au.unitId === unitId)) continue;
-        
-        const priceVal = parseFloat(item.sellingPrice) || 0;
-        
-        const uConf = {
-          unitId: unitId,
-          label: item.unit || 'Piece',
-          baseUnit: unitId,
-          baseFactor: 1,
-          price: priceVal,
-          step: 1,
-          minQty: 1,
-          maxQty: null,
-          isDefault: false
-        };
-        
-        // Heuristic refinements for standard units
-        if (unitId === 'piece') {
-          uConf.baseUnit = 'piece';
-          uConf.baseFactor = 1;
-          uConf.step = 1;
-          uConf.minQty = 1;
-        } else if (unitId === 'gram') {
-          uConf.baseUnit = 'gram';
-          uConf.baseFactor = 1;
-          uConf.step = 50;
-          uConf.minQty = 50;
-          uConf.price = priceVal / 50; // Price per gram
-        } else if (unitId === 'kilogram') {
-          uConf.baseUnit = 'gram';
-          uConf.baseFactor = 1000;
-          uConf.step = 1;
-          uConf.minQty = 1;
-          uConf.price = priceVal / 1000; // Price per gram
-        } else if (unitId === 'meter') {
-          uConf.baseUnit = 'meter';
-          uConf.baseFactor = 1;
-          uConf.step = 1;
-          uConf.minQty = 1;
-        } else if (unitId === 'foot') {
-          uConf.baseUnit = 'meter';
-          uConf.baseFactor = 0.3048;
-          uConf.step = 1;
-          uConf.minQty = 1;
-          uConf.price = priceVal / 0.3048; // Price per meter
-        } else if (unitId === 'ml') {
-          uConf.baseUnit = 'ml';
-          uConf.baseFactor = 1;
-          uConf.step = 50;
-          uConf.minQty = 50;
-          uConf.price = priceVal / 100;
-        } else if (unitId === 'liter') {
-          uConf.baseUnit = 'ml';
-          uConf.baseFactor = 1000;
-          uConf.step = 1;
-          uConf.minQty = 1;
-          uConf.price = priceVal / 1000;
-        }
-        
-        allowedUnits.push(uConf);
-      }
-      
-      const cat = primary.cat;
-      const sub = primary.sub || primary.subCat || '';
-      
-      const isWeightItem = (cat === 'Fasteners') || 
-                           primary.name.toLowerCase().includes('nail') || 
-                           primary.name.toLowerCase().includes('washer') || 
-                           primary.name.toLowerCase().includes('bolt') || 
-                           primary.name.toLowerCase().includes('nut') ||
-                           primary.name.toLowerCase().includes('screw') ||
-                           primary.name.toLowerCase().includes('rivet') ||
-                           primary.name.toLowerCase().includes('wasser') ||
-                           primary.name.toLowerCase().includes('brush') ||
-                           primary.name.toLowerCase().includes('roller') ||
-                           primary.name.toLowerCase().includes('welding rod');
-
-      const isLengthItem = (cat === 'Plumbing' && sub.toLowerCase().includes('pipe')) || 
-                           (cat === 'Electrical' && sub.toLowerCase().includes('conduit')) ||
-                           primary.name.toLowerCase().includes('pipe') ||
-                           primary.name.toLowerCase().includes('wire') ||
-                           primary.name.toLowerCase().includes('cable') ||
-                           primary.name.toLowerCase().includes('conduit') ||
-                           primary.name.toLowerCase().includes('hose');
-
-      if (isWeightItem) {
-        const existingPiece = allowedUnits.find(u => u.unitId === 'piece');
-        const existingKg = allowedUnits.find(u => u.unitId === 'kilogram');
-        const existingGram = allowedUnits.find(u => u.unitId === 'gram');
-        
-        let piecePrice = existingPiece ? existingPiece.price : (parseFloat(primary.sellingPrice) || 5);
-        let kgPriceVal = existingKg ? (existingKg.price * 1000) : (parseFloat(primary.sellingPrice) || 280);
-        if (kgPriceVal < 20) kgPriceVal = 280; 
-        
-        const newUnits = [];
-        newUnits.push({
-          unitId: 'piece',
-          label: 'Piece',
-          baseUnit: 'piece',
-          baseFactor: 1,
-          price: piecePrice,
-          step: 1,
-          minQty: 1,
-          maxQty: null,
-          isDefault: !existingKg
-        });
-        newUnits.push({
-          unitId: 'gram',
-          label: 'Gram',
-          baseUnit: 'gram',
-          baseFactor: 1,
-          price: kgPriceVal / 1000,
-          step: 50,
-          minQty: 50,
-          maxQty: null,
-          isDefault: false
-        });
-        newUnits.push({
-          unitId: 'kilogram',
-          label: 'Kilogram',
-          baseUnit: 'gram',
-          baseFactor: 1000,
-          price: kgPriceVal / 1000,
-          step: 1,
-          minQty: 1,
-          maxQty: null,
-          isDefault: !!existingKg
-        });
-        
-        allowedUnits.length = 0;
-        allowedUnits.push(...newUnits);
-      } else if (isLengthItem) {
-        const existingPiece = allowedUnits.find(u => u.unitId === 'piece');
-        const existingMeter = allowedUnits.find(u => u.unitId === 'meter');
-        const existingFoot = allowedUnits.find(u => u.unitId === 'foot');
-        
-        let piecePrice = existingPiece ? existingPiece.price : (parseFloat(primary.sellingPrice) || 30);
-        let meterPriceVal = existingMeter ? existingMeter.price : (parseFloat(primary.sellingPrice) || 30);
-        if (meterPriceVal < 2) meterPriceVal = 30; 
-        
-        const newUnits = [];
-        newUnits.push({
-          unitId: 'piece',
-          label: 'Piece',
-          baseUnit: 'piece',
-          baseFactor: 1,
-          price: piecePrice,
-          step: 1,
-          minQty: 1,
-          maxQty: null,
-          isDefault: !existingMeter && !existingFoot
-        });
-        newUnits.push({
-          unitId: 'meter',
-          label: 'Meter',
-          baseUnit: 'meter',
-          baseFactor: 1,
-          price: meterPriceVal,
-          step: 1,
-          minQty: 1,
-          maxQty: null,
-          isDefault: !!existingMeter || (!existingPiece && !existingFoot)
-        });
-        newUnits.push({
-          unitId: 'foot',
-          label: 'Foot',
-          baseUnit: 'meter',
-          baseFactor: 0.3048,
-          price: meterPriceVal,
-          step: 1,
-          minQty: 1,
-          maxQty: null,
-          isDefault: !!existingFoot
-        });
-        
-        allowedUnits.length = 0;
-        allowedUnits.push(...newUnits);
-      }
-      
-      if (allowedUnits.length > 0 && !allowedUnits.some(u => u.isDefault)) {
-        allowedUnits[0].isDefault = true;
-      }
-      
-      // Determine sellingMethod
-      let sellingMethod = 'piece';
-      if (cat === 'Paint' || cat === 'Primer' || cat === 'Chemicals') {
-        sellingMethod = 'volume';
-      } else if (isLengthItem) {
-        sellingMethod = 'length';
-      } else if (isWeightItem) {
-        sellingMethod = 'weight';
-      } else {
-        if (allowedUnits.some(au => au.unitId === 'gram' || au.unitId === 'kilogram')) {
-          sellingMethod = 'weight';
-        } else if (allowedUnits.some(au => au.unitId === 'meter' || au.unitId === 'foot')) {
-          sellingMethod = 'length';
-        } else if (allowedUnits.some(au => au.unitId === 'ml' || au.unitId === 'liter')) {
-          sellingMethod = 'volume';
-        }
-      }
-      
-      // Preserve other raw properties
-      const extra = {
-        purchasePrice: parseFloat(primary.purchasePrice) || null,
-        sellingPrice: parseFloat(primary.sellingPrice) || null,
-        gst: parseFloat(primary.gst) || null,
-        minStock: parseInt(primary.minStock, 10) || null,
-        currentStock: parseInt(primary.currentStock, 10) || null,
-        supplier: primary.supplier || null,
-        rack: primary.rack || null,
-        row: primary.row || null,
-        col: primary.col || null,
-        variantType: primary.type || null,
-        brand: primary.brand || null,
-        subCat: primary.sub || null,
-        _rawId: primary.id,
-        _cat: primary.cat,
-        _subCat: primary.sub || null,
-        _rack: primary.rack || null,
-        _row: primary.row || null,
-        _col: primary.col || null,
-        _displayName: primary.name,
-        _variantAttributes: primary.kw || []
-      };
-      
-      const schemaProd = Schema.Product({
-        id: 'prod_' + primary.id,
-        name: primary.name,
-        slug: primary.name.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
-        brandId: primary.brand ? primary.brand.toLowerCase().replace(/[^a-z0-9]+/g, '_') : null,
-        categoryId: primary.cat ? primary.cat.toLowerCase().replace(/[^a-z0-9]+/g, '_') : null,
-        keywords: primary.kw || [],
-        allowedUnits: allowedUnits,
-        sellingMethod: sellingMethod,
-        variantSchema: [],
-        isActive: true,
-        ...extra
-      });
-      
-      mergedList.push(schemaProd);
-    }
-    
-    return mergedList;
+    return rawDb.map(migrateProduct);
   }
 
   // ── CACHE BUILDERS ────────────────────────────────────────
@@ -529,8 +251,45 @@ const ProductService = (function () {
     _brandCache = new Map();
     _locationCache = new Map();
 
-    if (typeof PRODUCT_DATABASE !== 'undefined' && Array.isArray(PRODUCT_DATABASE)) {
-      const migrated = migrateLegacyProducts(PRODUCT_DATABASE);
+    // Priority 1: Firestore cache (from previous loadProductsFromFirestore call)
+    let firestoreCache = null;
+    try {
+      const rawFirestore = localStorage.getItem('rackfinder_product_database_firestore');
+      if (rawFirestore) {
+        firestoreCache = JSON.parse(rawFirestore);
+      }
+    } catch (e) { /* ignore parse errors */ }
+
+    if (firestoreCache && firestoreCache.length > 0) {
+      _rebuildCacheFromFirestoreDocs(firestoreCache);
+      return;
+    }
+
+    // Priority 2: Local product database (from localStorage or database.js)
+    let rawDb = localStorage.getItem('rackfinder_product_database');
+    let dbToUse = null;
+    if (rawDb) {
+      try {
+        dbToUse = JSON.parse(rawDb);
+      } catch (e) {
+        console.error('Failed to parse saved product database', e);
+      }
+    }
+    if (!dbToUse && typeof PRODUCT_DATABASE !== 'undefined' && Array.isArray(PRODUCT_DATABASE)) {
+      dbToUse = PRODUCT_DATABASE;
+    }
+
+    if (dbToUse) {
+      dbToUse.forEach(item => {
+        if (item.rack && item.rack.includes('-')) {
+          item.rack = item.rack.split('-')[0];
+        }
+      });
+      localStorage.setItem('rackfinder_product_database', JSON.stringify(dbToUse));
+    }
+
+    if (dbToUse) {
+      const migrated = migrateLegacyProducts(dbToUse);
       for (const normalized of migrated) {
         _productCache.set(normalized.id, normalized);
 
@@ -549,6 +308,160 @@ const ProductService = (function () {
         }
       }
     }
+  }
+
+  // ── FIRESTORE LOADING (Phase 2) ──────────────────────────
+  // Async: tries Firestore first, falls back silently to local cache.
+  // Call this once on boot after _ensureCache() has run.
+  // The sync cache is already populated from localStorage/database.js,
+  // so the UI works immediately. When Firestore data arrives, it
+  // seamlessly replaces the cache.
+
+  const FIRESTORE_COLLECTION = 'stores/store001/products';
+
+  async function loadProductsFromFirestore() {
+    if (typeof DBAdapter === 'undefined' || !DBAdapter.isFirestoreAvailable()) {
+      return false;
+    }
+
+    try {
+      const result = await DBAdapter.readCollectionFromFirestore(FIRESTORE_COLLECTION);
+      if (!result || !result.docs || result.docs.length === 0) {
+        console.log('[ProductService] Firestore "' + FIRESTORE_COLLECTION + '" empty or unavailable — using local database');
+        return false;
+      }
+
+      console.log('[ProductService] Loaded ' + result.docs.length + ' products from Firestore');
+
+      // Firestore docs are already normalized (written by migrate_products.js).
+      // They contain BOTH schema fields AND backward-compat fields (_cat, _subCat, etc.).
+      // Populate the cache directly — no round-trip through legacy format.
+      _rebuildCacheFromFirestoreDocs(result.docs);
+
+      // Persist to localStorage as cache (so next load is instant)
+      // Store the raw Firestore docs so _ensureCache can re-populate from them
+      localStorage.setItem('rackfinder_product_database_firestore', JSON.stringify(result.docs));
+
+      return true;
+    } catch (e) {
+      console.warn('[ProductService] Firestore load failed:', e.message);
+      return false;
+    }
+  }
+
+  // Rebuild cache directly from Firestore documents (already normalized).
+  // This bypasses the legacy → normalize round-trip entirely.
+  function _rebuildCacheFromFirestoreDocs(docs) {
+    _productCache = new Map();
+    _categoryCache = new Map();
+    _brandCache = new Map();
+    _locationCache = new Map();
+
+    for (const doc of docs) {
+      // Each doc is a full normalized product with backward-compat fields.
+      // Ensure it has all required fields with defaults.
+      const product = {
+        // Schema fields (from migration)
+        id: doc.id || ('prod_' + doc._rawId),
+        name: doc.name || '',
+        slug: doc.slug || '',
+        description: doc.description || '',
+        brandId: doc.brandId || null,
+        categoryId: doc.categoryId || null,
+        subCategoryId: doc.subCategoryId || null,
+        keywords: doc.keywords || [],
+        barcode: doc.barcode || null,
+        sellingMethod: doc.sellingMethod || 'piece',
+        allowedUnits: doc.allowedUnits || [],
+        defaultSellingUnit: doc.defaultSellingUnit || 'piece',
+        // Build variantDimensions from category if not in Firestore doc
+        variantDimensions: (doc.variantDimensions && doc.variantDimensions.length > 0)
+          ? doc.variantDimensions
+          : _buildVariantDimensions(doc._cat || '', doc._subCat || ''),
+        currentVariant: doc.currentVariant || null,
+        isActive: doc.isActive !== false,
+        purchasePrice: doc.purchasePrice || null,
+        sellingPrice: doc.sellingPrice || 0,
+        gst: doc.gst || null,
+        minStock: doc.minStock || null,
+        currentStock: doc.currentStock || null,
+        supplier: doc.supplier || null,
+        rack: doc.rack || null,
+        row: doc.row || null,
+        col: doc.col || null,
+        variantType: doc.variantType || null,
+        brand: doc.brand || null,
+        subCat: doc.subCat || null,
+        createdAt: doc.createdAt || new Date(),
+        updatedAt: doc.updatedAt || new Date(),
+
+        // Backward-compat fields (from migration, required by app)
+        _rawId: doc._rawId || (typeof doc.id === 'string' ? parseInt(doc.id.replace('prod_', ''), 10) : doc._rawId),
+        _cat: doc._cat || doc.categoryId || '',
+        _subCat: doc._subCat || doc.subCategoryId || '',
+        _rack: doc._rack || doc.rack || '',
+        _row: doc._row !== undefined ? doc._row : (doc.row || null),
+        _col: doc._col || doc.col || '',
+        _displayName: doc._displayName || doc.name || '',
+      };
+
+      _productCache.set(product.id, product);
+
+      if (product.categoryId && !_categoryCache.has(product.categoryId)) {
+        _categoryCache.set(product.categoryId, _normalizeCategory(product._cat || product.categoryId));
+      }
+
+      const brandName = product.brand;
+      if (brandName && product.brandId && !_brandCache.has(product.brandId)) {
+        _brandCache.set(product.brandId, _normalizeBrand(brandName));
+      }
+
+      const locId = product.rack ? _slugify(product.rack) : null;
+      if (locId && !_locationCache.has(locId)) {
+        _locationCache.set(locId, _normalizeLocation(product.rack, !!product.row));
+      }
+    }
+  }
+
+  function saveProductsToDB() {
+    const list = Array.from(_productCache.values());
+    const rawList = list.map(p => {
+      const numId = typeof p.id === 'string' && p.id.startsWith('prod_') ? parseInt(p.id.substring(5), 10) : p.id;
+      return {
+        id: numId,
+        name: p.name,
+        cat: p._cat || p.categoryId || 'Hardware',
+        sub: p._subCat || p.subCategory || p.subcategory || '',
+        brand: p.brandName || p.brand || 'Generic',
+        type: p.type || '',
+        unit: p.unit || 'Piece',
+        purchasePrice: Number(p.purchasePrice) || 0,
+        sellingPrice: Number(p.sellingPrice) || 0,
+        gst: Number(p.gst) || 18,
+        minStock: Number(p.minStock) || 0,
+        currentStock: Number(p.currentStock) || 0,
+        supplier: p.supplier || '',
+        rack: p.rack || '',
+        row: p.row !== undefined ? p.row : null,
+        col: p.col || '',
+        grade: p.grade || null,
+        allowedUnits: p.allowedUnits
+      };
+    });
+    localStorage.setItem('rackfinder_product_database', JSON.stringify(rawList));
+    
+    // Also update Firestore cache so local edits persist across reloads
+    if (localStorage.getItem('rackfinder_product_database_firestore')) {
+      localStorage.setItem('rackfinder_product_database_firestore', JSON.stringify(list));
+    }
+    
+    if (typeof PRODUCT_DATABASE !== 'undefined') {
+      PRODUCT_DATABASE.length = 0;
+      PRODUCT_DATABASE.push(...rawList);
+    }
+    
+    _productCache = null;
+    _ensureCache();
   }
 
   // ── PUBLIC API: Products ──────────────────────────────────
@@ -599,33 +512,32 @@ const ProductService = (function () {
         const variantLower = (p.variantType || '').toLowerCase();
         let score = 0;
 
-        // 1. Exact match on name or variantType
+        // ── SCORING TIERS ──────────────────────────────────
+        // 1. Exact Match (100)
         if (nameLower === q || displayNameLower === q || variantLower === q) {
           score = 100;
         } 
-        // 2. Starts-with match on name
+        // 2. Starts With (80 — name, 70 — variant, 60 — word-level)
         else if (nameLower.startsWith(q) || displayNameLower.startsWith(q)) {
           score = 80;
         } 
-        // 3. Starts-with match on variantType
         else if (variantLower.startsWith(q)) {
           score = 70;
         }
         else {
-          // 4. Word-level starts-with match
           const words = nameLower.split(/[\s\-()]+/);
           const displayWords = displayNameLower.split(/[\s\-()]+/);
           const variantWords = variantLower.split(/[\s\-()]+/);
           if (words.some(w => w.startsWith(q)) || displayWords.some(w => w.startsWith(q)) || variantWords.some(w => w.startsWith(q))) {
             score = 60;
           } 
-          // 5. Substring match on name or variantType
+          // 3. Contains (40)
           else if (nameLower.includes(q) || displayNameLower.includes(q) || variantLower.includes(q)) {
             score = 40;
           }
         }
 
-        // If no score yet, check keywords
+        // 4. Keyword Match (30 — exact, 25 — starts-with, 15 — contains)
         if (score === 0) {
           const keywords = p.keywords || [];
           if (keywords.some(k => k.toLowerCase() === q)) {
@@ -637,9 +549,9 @@ const ProductService = (function () {
           }
         }
 
-        // If no score yet, check brand / categories
+        // 5. Brand / Category Match (10 — starts-with, 5 — contains)
         if (score === 0) {
-          const brand = (p.brandName || '').toLowerCase();
+          const brand = (p.brand || '').toLowerCase();
           const cat = (p._cat || '').toLowerCase();
           const subCat = (p._subCat || '').toLowerCase();
           if (brand.startsWith(q) || cat.startsWith(q) || subCat.startsWith(q)) {
@@ -699,9 +611,28 @@ const ProductService = (function () {
 
   // ── PUBLIC API: Variants ──────────────────────────────────
 
-  function getVariantSchema(productId) {
+  function getVariantDimensions(productId) {
     const product = getProduct(productId);
-    return product ? product.variantSchema : [];
+    return product ? product.variantDimensions || [] : [];
+  }
+
+  function setProductVariant(productId, variant) {
+    const product = getProduct(productId);
+    if (!product) return false;
+    product.currentVariant = variant || null;
+    product.updatedAt = new Date().toISOString();
+    return true;
+  }
+
+  function getVariantLabel(variant) {
+    if (!variant || typeof variant !== 'object') return '';
+    return Object.values(variant).filter(Boolean).join(' / ');
+  }
+
+  function getVariantSchema(productId) {
+    // Legacy compat — returns flat format for existing UI
+    const product = getProduct(productId);
+    return product ? _buildVariantSchema(product._cat, product._subCat) : [];
   }
 
   function getProductVariants(productId) {
@@ -710,7 +641,7 @@ const ProductService = (function () {
     return [Schema.ProductVariant({
       id: product.id + '_default',
       productId: product.id,
-      attributes: product._variantAttributes,
+      attributes: {},
       sku: null,
       barcode: product.barcode,
       sellingPrice: null,
@@ -806,49 +737,93 @@ const ProductService = (function () {
     return Object.values(Schema.UNITS);
   }
 
+  // ═══════════════════════════════════════════════════════════
+  //  PRICE ENGINE  —  Single source of truth for all pricing.
+  //  UI never calculates prices. Every screen calls this.
+  //  Input:  {product, unitId, qty}
+  //  Output: {unitPrice, totalPrice, displayText}
+  // ═══════════════════════════════════════════════════════════
+
   function calculateLineItem(productId, qty, unitId) {
     const product = getProduct(productId);
     if (!product) return null;
-    
+
     const units = product.allowedUnits || [];
     let unitConf = units.find(u => u.unitId === unitId);
     if (!unitConf) {
       unitConf = units.find(u => u.isDefault) || units[0];
     }
-    
     if (!unitConf) return null;
-    
+
     const actualQty = parseFloat(qty) || 0;
-    const finalUnitPrice = unitConf.price * (unitConf.baseFactor || 1);
-    const totalPrice = actualQty * finalUnitPrice;
-    
+    const unitPrice = unitConf.price;  // Price per this unit — set by user
+    const totalPrice = actualQty * unitPrice;
+
     const registryUnit = Schema.UNITS[unitConf.unitId] || { symbol: unitConf.unitId };
     const sym = registryUnit.symbol;
-    
-    let displayText = `${actualQty} ${sym} × ₹${finalUnitPrice.toFixed(2)}/${sym} = ₹${totalPrice.toFixed(2)}`;
-    if (unitConf.unitId === 'piece') {
-      displayText = `${actualQty} ${sym} × ₹${finalUnitPrice.toFixed(2)} = ₹${totalPrice.toFixed(2)}`;
+    const label = unitConf.label || registryUnit.label;
+
+    // Display format depends on whether unit is a "count" type or a "measured" type
+    const unitType = registryUnit.type || Schema.MEASUREMENT_TYPES.COUNT;
+    const isCount = unitType === Schema.MEASUREMENT_TYPES.COUNT;
+
+    let displayText;
+    if (isCount) {
+      displayText = `${actualQty} ${label} × ₹${unitPrice.toFixed(2)} = ₹${totalPrice.toFixed(2)}`;
+    } else {
+      displayText = `${actualQty} ${label} × ₹${unitPrice.toFixed(2)}/${label} = ₹${totalPrice.toFixed(2)}`;
     }
-    
+
     return {
       productId: product.id,
       name: product.name,
       qty: actualQty,
       unitId: unitConf.unitId,
-      unitLabel: unitConf.label,
-      unitPrice: finalUnitPrice,
+      unitLabel: label,
+      unitPrice: unitPrice,
       totalPrice: totalPrice,
       displayText: displayText
     };
   }
 
+  function updateUnitPrice(productId, unitId, newPrice) {
+    const product = getProduct(productId);
+    if (!product) return false;
+
+    const units = product.allowedUnits || [];
+    const unitConf = units.find(u => u.unitId === unitId);
+    if (!unitConf) return false;
+
+    const val = parseFloat(newPrice);
+    if (isNaN(val) || val < 0) return false;
+
+    unitConf.price = val;
+    product.updatedAt = new Date().toISOString();
+    return true;
+  }
+
+  function getUnitPrice(productId, unitId) {
+    const product = getProduct(productId);
+    if (!product) return null;
+
+    const units = product.allowedUnits || [];
+    const unitConf = units.find(u => u.unitId === unitId);
+    if (!unitConf) return null;
+
+    return unitConf.price;
+  }
+
   function formatPriceDisplay(qty, unitId, unitPrice) {
     const registryUnit = Schema.UNITS[unitId] || { symbol: unitId };
     const sym = registryUnit.symbol;
-    if (unitId === 'piece') {
-      return `${qty} ${sym} × ₹${unitPrice.toFixed(2)}`;
+    const label = registryUnit.label || unitId;
+    const unitType = registryUnit.type || Schema.MEASUREMENT_TYPES.COUNT;
+    const isCount = unitType === Schema.MEASUREMENT_TYPES.COUNT;
+
+    if (isCount) {
+      return `${qty} ${label} × ₹${unitPrice.toFixed(2)}`;
     } else {
-      return `${qty} ${sym} × ₹${unitPrice.toFixed(2)}/${sym}`;
+      return `${qty} ${label} × ₹${unitPrice.toFixed(2)}/${label}`;
     }
   }
 
@@ -867,6 +842,8 @@ const ProductService = (function () {
       brand: schemaProduct.brandName || schemaProduct.brand || null,
       subCat: schemaProduct._subCat || null,
       variantType: schemaProduct.variantType || null,
+      variantDimensions: schemaProduct.variantDimensions || [],
+      currentVariant: schemaProduct.currentVariant || null,
       size: null,
       thicknessGrade: schemaProduct.thicknessGrade || null,
       unitType: schemaProduct.unitType || null,
@@ -893,14 +870,18 @@ const ProductService = (function () {
   return {
     // Products
     getProduct,
+    saveProductsToDB,
     getAllProducts,
     searchProducts,
     getProductWithUnits,
     getUnitsForProduct,
     getAllUnits,
     calculateLineItem,
+    updateUnitPrice,
+    getUnitPrice,
     formatPriceDisplay,
     migrateLegacyProducts,
+    loadProductsFromFirestore,
 
     // Categories
     getCategories,
@@ -913,6 +894,9 @@ const ProductService = (function () {
 
     // Variants
     getVariantSchema,
+    getVariantDimensions,
+    setProductVariant,
+    getVariantLabel,
     getProductVariants,
 
     // Selling Units

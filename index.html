@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RackFinder — Hardware Store Operations</title>
+  <title>StorePilot — Hardware Store Operations</title>
 
   <!-- Icons -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css" />
@@ -305,7 +305,17 @@
       border-color: var(--blue);
       box-shadow: 0 0 0 3px rgba(37,99,235,.12);
     }
+    .btn-back:hover {
+      background: var(--border-light) !important;
+      border-color: var(--text-3) !important;
+    }
     .search-input::placeholder { color: var(--text-3); }
+    .resizer, .workspace-resizer {
+      transition: background 0.15s;
+    }
+    .resizer:hover, .resizer.resizing, .workspace-resizer:hover, .workspace-resizer.resizing {
+      background: var(--blue) !important;
+    }
 
     /* ── RESULTS ──────────────────────────────────────── */
     .results { display: flex; flex-direction: column; gap: 7px; }
@@ -357,6 +367,11 @@
       }
     }
     .loc-badge.sm { font-size: 11px; padding: 3px 8px; }
+    #pickSection .loc-badge {
+      display: inline-block !important;
+      opacity: 1 !important;
+      transform: scale(1) !important;
+    }
     .loc-badge.loc-tba {
       background: var(--bg); color: var(--text-3);
       border: 1px dashed var(--border-md);
@@ -506,11 +521,47 @@
       font-size: 14px;
       font-weight: 600;
       color: var(--text);
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .order-card-sub {
       font-size: 11px;
       color: var(--text-3);
       margin-top: 4px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    #ordersList {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 16px;
+      margin-top: 16px;
+    }
+    @media (max-width: 1024px) {
+      #ordersList {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .order-card-compact {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow: var(--shadow-sm);
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .order-card-compact:hover {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 3px rgba(37,99,235,.08);
     }
 
     .status-badge {
@@ -534,7 +585,7 @@
     }
     .order-info-row:last-child { border-bottom: none; }
     .order-info-label { font-size: 12px; color: var(--text-3); font-weight: 500; }
-    .order-info-value { font-size: 13px; color: var(--text); font-weight: 500; text-align: right; }
+    .order-info-value { font-size: 13px; color: var(--text); font-weight: 500; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     .qty-stepper {
       display: inline-flex; align-items: center;
@@ -785,7 +836,7 @@
     .pick-compact .pick-table { margin-top: 4px; }
     .pick-compact .pick-table td { padding: 6px 8px; }
     .pick-compact .pick-table th { padding: 0 8px 6px; }
-    .pick-pname { font-weight: 500; font-size: 13px; word-break: break-word; }
+    .pick-pname { font-weight: 500; font-size: 13px; word-break: break-word; min-width: 0; }
     .pick-qty-cell { text-align: center; }
     .pick-action-cell { text-align: right; }
     .pick-empty { text-align: center; color: var(--text-3); padding: 20px 0 !important; font-size: 13px; }
@@ -859,8 +910,22 @@
         padding: .75rem;
       }
       .mobile-header { display: flex; }
+      .btn-back { display: none !important; }
       .sidebar-toggle { display: flex; }
       .sidebar-backdrop.open { display: block; }
+    }
+
+    /* ── CONTAINER QUERIES (respond to panel width, not viewport) ─── */
+    .main-content { container-type: inline-size; }
+    .order-workspace { container-type: inline-size; }
+
+    @container (max-width: 480px) {
+      .pick-actions { flex-direction: column; align-items: stretch; }
+      .pick-actions .btn-primary,
+      .pick-actions .btn-secondary,
+      .pick-actions .btn-ghost { width: 100%; justify-content: center; margin-left: 0; }
+      .order-actions-right { flex-direction: column; align-items: stretch; }
+      .order-actions-right > * { width: 100%; justify-content: center; }
     }
 
     /* ── ORDER WORKSPACE ────────────────────────────────── */
@@ -871,11 +936,12 @@
       display: flex;
       flex-direction: column;
       position: fixed;
-      top: 0; right: 0; bottom: 0;
+      top: 60px; right: 0; bottom: 0;
       z-index: 50;
       transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
       overflow: hidden;
       box-shadow: -2px 0 8px rgba(0,0,0,0.05);
+      border-top: 1px solid var(--border);
     }
     
     .order-workspace.collapsed {
@@ -1010,6 +1076,10 @@
       font-weight: 600;
       color: var(--text);
       line-height: 1.3;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     
     .order-workspace-item-remove {
@@ -1231,6 +1301,56 @@
         display: none !important;
       }
     }
+
+    /* ── VARIANT DIMENSION SELECTORS ────────────────────── */
+    .variant-dims-container {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 8px 0;
+    }
+    .variant-dim-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .variant-dim-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-2);
+      min-width: 70px;
+      max-width: 100px;
+      text-align: right;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex-shrink: 0;
+    }
+    .variant-dim-select {
+      flex: 1;
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border-md);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      height: 34px;
+      cursor: pointer;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .variant-dim-select:focus {
+      border-color: var(--blue);
+    }
+
+    /* ── ORDER ITEM VARIANT LABEL ──────────────────────── */
+    .order-item-variant {
+      font-size: 11px;
+      color: var(--text-3);
+      font-weight: 400;
+      margin-top: 1px;
+    }
   </style>
 </head>
 <body>
@@ -1242,7 +1362,7 @@
   <div class="sidebar-header" onclick="goHome()" style="cursor:pointer" title="Go to Home Page">
     <div class="sidebar-logo-icon"><i class="ti ti-building-store" aria-hidden="true"></i></div>
     <div>
-      <div class="sidebar-logo-name">RackFinder</div>
+      <div class="sidebar-logo-name">StorePilot</div>
       <div class="sidebar-logo-sub">Hardware Store</div>
     </div>
   </div>
@@ -1259,7 +1379,7 @@
         <i class="ti ti-package" aria-hidden="true"></i>
         Products
       </button>
-      <label class="sidebar-item" id="sidebarNavLocation" style="display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none">
+      <label class="sidebar-item" id="sidebarNavLocation" style="display:flex; justify-content:space-between; align-items:center; cursor:pointer; user-select:none; margin-bottom:4px;">
         <div style="display:flex; align-items:center; gap:12px;">
           <i class="ti ti-map-pin" aria-hidden="true"></i>
           <span>Location</span>
@@ -1269,6 +1389,10 @@
           <span class="slider"></span>
         </div>
       </label>
+      <button class="sidebar-item" id="sidebarNavHistory" onclick="window._showHistoryView('completed')">
+        <i class="ti ti-history" aria-hidden="true"></i>
+        History & Trash
+      </button>
     </div>
 
     <div class="sidebar-divider"></div>
@@ -1284,7 +1408,7 @@
     <!-- Future Modules Section (placeholders) -->
     <div class="sidebar-section">
       <div class="sidebar-section-title">Modules</div>
-      <button class="sidebar-item future" disabled title="Coming soon">
+      <button class="sidebar-item" id="sidebarInventory" onclick="window._showInventoryView()">
         <i class="ti ti-box" aria-hidden="true"></i>
         Inventory
       </button>
@@ -1326,6 +1450,7 @@
 
 <!-- Persistent Order Workspace -->
 <div id="orderWorkspace" class="order-workspace" style="display:none" onclick="if(this.classList.contains('collapsed')) window._toggleWorkspace()">
+  <div class="workspace-resizer" id="workspaceResizer" style="position:absolute; left:0; top:0; bottom:0; width:6px; cursor:ew-resize; z-index:100; user-select:none;"></div>
   <!-- Collapse Button -->
   <button class="order-workspace-collapse-btn" onclick="event.stopPropagation(); window._toggleWorkspace()" aria-label="Toggle workspace size">
     <i class="ti ti-chevron-right" id="wsCollapseIcon" aria-hidden="true"></i>
@@ -1387,7 +1512,7 @@
   <div class="mobile-header">
     <div class="logo" onclick="goHome()">
       <div class="logo-icon"><i class="ti ti-building-store" aria-hidden="true"></i></div>
-      <div class="logo-name">RackFinder</div>
+      <div class="logo-name">StorePilot</div>
     </div>
     <button class="btn-header secondary" onclick="window._goBack()">
       <i class="ti ti-arrow-left" aria-hidden="true"></i>
@@ -1399,8 +1524,8 @@
        VIEW 1: PRODUCT SEARCH (DEFAULT LANDING PAGE)
        ═══════════════════════════════════════════════════ -->
   <div id="productSearchView">
-    <div class="search-box">
-      <div class="search-wrap">
+    <div class="search-box" style="display:flex; align-items:center; gap:12px;">
+      <div class="search-wrap" style="flex:1;">
         <i class="ti ti-search search-icon" aria-hidden="true"></i>
         <input
           class="search-input"
@@ -1411,6 +1536,10 @@
           spellcheck="false"
         />
       </div>
+      <button class="btn-back btn-secondary" onclick="window._goBack()" style="display:none; align-items:center; justify-content:center; gap:6px; height:36px; padding:0 16px; border-radius:6px; background:var(--surface); border:1px solid var(--border-md); color:var(--text); cursor:pointer; font-weight:500; font-size:13px; font-family:var(--sans);" title="Go Back">
+        <i class="ti ti-arrow-left" aria-hidden="true" style="font-size:16px;"></i>
+        <span>Back</span>
+      </button>
     </div>
     <main class="results" id="productSearchResults" aria-label="Product search results"></main>
   </div>
@@ -1419,15 +1548,21 @@
        VIEW 2: ORDERS LIST
        ═══════════════════════════════════════════════════ -->
   <div id="ordersListView" style="display:none">
-    <div class="dashboard-header">
+    <div class="dashboard-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
       <div>
         <div class="dashboard-title">Customer Orders</div>
         <div class="dashboard-count" id="ordersCount">Loading...</div>
       </div>
-      <button class="btn-header primary" onclick="openNewOrder()">
-        <i class="ti ti-plus" aria-hidden="true"></i>
-        <span>New Order</span>
-      </button>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <button class="btn-header primary" onclick="openNewOrder()">
+          <i class="ti ti-plus" aria-hidden="true"></i>
+          <span>New Order</span>
+        </button>
+        <button class="btn-back btn-secondary" onclick="window._goBack()" style="display:none; align-items:center; justify-content:center; gap:6px; height:36px; padding:0 16px; border-radius:6px; background:var(--surface); border:1px solid var(--border-md); color:var(--text); cursor:pointer; font-weight:500; font-size:13px; font-family:var(--sans);" title="Go Back">
+          <i class="ti ti-arrow-left" aria-hidden="true" style="font-size:16px;"></i>
+          <span>Back</span>
+        </button>
+      </div>
     </div>
     <div id="ordersList"></div>
   </div>
@@ -1446,6 +1581,62 @@
        VIEW 5: COMPLETED HISTORY
        ═══════════════════════════════════════════════════ -->
   <div id="historyView" style="display:none"></div>
+
+  <!-- ═══════════════════════════════════════════════════
+       VIEW 6: INVENTORY / DATABASE TABLE
+       ═══════════════════════════════════════════════════ -->
+  <div id="inventoryView" style="display:none">
+    <div class="pick-panel" style="margin-top:0">
+      <div class="pick-panel-header" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div style="display:flex; align-items:center; gap:8px">
+          <i class="ti ti-box" aria-hidden="true" style="font-size:18px; color:var(--blue)"></i>
+          <span>Inventory Master Table</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:12px;">
+          <div class="search-wrap" style="width:250px; margin-bottom:0;">
+            <i class="ti ti-search search-icon" aria-hidden="true"></i>
+            <input
+              class="search-input"
+              id="inventorySearchInput"
+              type="text"
+              placeholder="Search..."
+              oninput="window._filterInventoryTable()"
+              style="padding:6px 12px 6px 32px; font-size:13px;"
+            />
+          </div>
+          <button class="btn-primary" onclick="window._addNewInventoryProduct()" style="padding:6px 12px; font-size:12px; height:36px;">
+            <i class="ti ti-plus" aria-hidden="true"></i> Add Product
+          </button>
+          <button class="btn-back btn-secondary" onclick="window._goBack()" style="display:none; align-items:center; justify-content:center; gap:6px; height:36px; padding:0 16px; border-radius:6px; background:var(--surface); border:1px solid var(--border-md); color:var(--text); cursor:pointer; font-weight:500; font-size:13px; font-family:var(--sans);" title="Go Back">
+            <i class="ti ti-arrow-left" aria-hidden="true" style="font-size:16px;"></i>
+            <span>Back</span>
+          </button>
+        </div>
+      </div>
+      <div style="overflow-x:auto; margin-top:12px; border:1px solid var(--border); border-radius:var(--radius-sm);">
+        <table class="pick-table" style="table-layout:auto; min-width:1300px; border-collapse:collapse; width:100%;" id="inventoryTable">
+          <thead>
+            <tr>
+              <th style="width:60px; padding:10px 8px; border-bottom:2px solid var(--border-md);">ID</th>
+              <th style="width:280px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Product Name</th>
+              <th style="width:130px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Category</th>
+              <th style="width:130px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Subcategory</th>
+              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Location</th>
+              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Selling Price (₹)</th>
+              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Cost Price (₹)</th>
+              <th style="width:90px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Stock</th>
+              <th style="width:90px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Grade</th>
+              <th style="width:150px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Allowed Units</th>
+              <th style="width:70px; text-align:center; padding:10px 8px; border-bottom:2px solid var(--border-md);">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="inventoryTableBody">
+            <!-- Populated dynamically -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
 
   <!-- Trash is now a sub-section inside historyView — no separate view needed -->
 
@@ -1489,7 +1680,7 @@
   <div class="modal">
     <div class="modal-head">
       <div>
-        <div class="modal-title">Qty Panel</div>
+        <div class="modal-title">Sales Panel</div>
         <div class="modal-sub" id="mProdName" style="font-weight:500;color:var(--text)"></div>
       </div>
       <button class="close-btn" onclick="closeModalBtn()" aria-label="Close">
@@ -1502,6 +1693,9 @@
       <div class="modal-variant-row" id="mVariantRow" style="font-size:12px;color:#94a3b8;margin-bottom:4px">
         <span id="mVariant"></span>
       </div>
+
+      <div class="variant-dims-container" id="mVariantDims" style="display:none; flex-direction:column; gap:8px; margin-top:8px;"></div>
+
       <div class="loc-card-rack" id="mRack"></div>
       <div class="loc-card-detail" id="mDetail"></div>
     </div>
@@ -1535,7 +1729,10 @@
     </div>
 
     <div class="modal-price-row" id="mPriceRow" style="margin-top:12px; padding:10px; background:var(--bg); border-radius:6px; font-size:13px; font-weight:600; text-align:center; color:var(--text); border:1px solid var(--border)">
-      <span id="mPriceDisplay">...</span>
+      <div id="mPriceDisplay" style="display:flex; justify-content:space-between; align-items:center;">
+        <span id="mUnitPriceLine" style="color:var(--text-3); font-size:12px; font-weight:500;">...</span>
+        <span id="mTotalPriceLine" style="font-size:15px; font-weight:700; color:var(--text);">...</span>
+      </div>
     </div>
 
     <button class="btn-add-full" onclick="addToList()">
@@ -1631,11 +1828,18 @@
      SCRIPTS
      ═══════════════════════════════════════════════════ -->
 <!-- Schema & Architecture (Phase 1) -->
+<!-- Firebase SDK (compat mode) — loaded before dbAdapter so Firestore is available -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="firebaseConfig.js"></script>
 <script src="schema.js"></script>
 <script src="dbAdapter.js"></script>
 <script src="productService.js"></script>
 <script src="inventoryService.js"></script>
 <script src="purchaseService.js"></script>
+<script src="auditService.js"></script>
+<script src="aiService.js"></script>
+<script src="productStatsService.js"></script>
 
 <!-- Existing modules -->
 <script src="database.js"></script>
