@@ -13,12 +13,12 @@ const FirebaseConfig = (() => {
   // ── YOUR FIREBASE CONFIG ─────────────────────────────────
   // Get this from: Firebase Console → Project Settings → General → Your apps
   const config = {
-    apiKey: "YOUR_API_KEY",
-    authDomain: "YOUR_PROJECT.firebaseapp.com",
-    projectId: "YOUR_PROJECT_ID",
-    storageBucket: "YOUR_PROJECT.appspot.com",
-    messagingSenderId: "YOUR_SENDER_ID",
-    appId: "YOUR_APP_ID"
+    apiKey: "AIzaSyCNPRYnHCMl6dkMshPl0e7d9f2TLAASFtw",
+    authDomain: "rf-inventory-database.firebaseapp.com",
+    projectId: "rf-inventory-database",
+    storageBucket: "rf-inventory-database.firebasestorage.app",
+    messagingSenderId: "357666318193",
+    appId: "1:357666318193:web:1deb166a7bfd380b3878d0"
   };
 
   // ── INITIALIZATION ────────────────────────────────────────
