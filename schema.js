@@ -361,12 +361,12 @@ const Schema = (function () {
   // Pricing is calculated by ProductService, not the UI.
   // Future: returnedQty/returnReason support Return orders.
 
-  function OrderItem({ productId, variantId = null, name, sku = null, locationId = null, rack = null, row = null, col = null, qty = 1, unit = 'piece', unitLabel = 'Piece', unitPrice = 0, totalPrice = 0, variant = null, variantLabel = '', returnedQty = null, returnReason = null }) {
+  function OrderItem({ productId, variantId = null, name, sku = null, locationId = null, rack = null, row = null, col = null, qty = 1, unit = 'piece', unitLabel = 'Piece', defaultUnit = 'piece', defaultUnitLabel = 'Piece', unitPrice = 0, totalPrice = 0, variant = null, variantLabel = '', grade = null, returnedQty = null, returnReason = null }) {
     return {
       productId, variantId, name, sku,
       locationId, rack, row, col,
-      qty, unit, unitLabel, unitPrice, totalPrice,
-      variant, variantLabel,
+      qty, unit, unitLabel, defaultUnit, defaultUnitLabel, unitPrice, totalPrice,
+      variant, variantLabel, grade,
       returnedQty, returnReason
     };
   }

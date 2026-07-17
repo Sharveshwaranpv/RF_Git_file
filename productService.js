@@ -172,6 +172,64 @@ const ProductService = (function () {
     }
   }
 
+  function _getAllowedUnitsForProduct(raw, unitId, price) {
+    if (raw.allowedUnits && Array.isArray(raw.allowedUnits) && raw.allowedUnits.length > 0) {
+      // Map existing to ensure both unit/unitId are set
+      return raw.allowedUnits.map(u => {
+        const uid = u.unitId || u.unit;
+        const uDef = Schema.UNITS[uid] || Schema.UNITS.piece;
+        const uDefaults = Schema.UNIT_DEFAULTS[uid] || Schema.UNIT_DEFAULTS.piece;
+        return {
+          unit: uid,
+          unitId: uid,
+          label: u.label || uDef.label,
+          price: u.price !== undefined ? u.price : price,
+          conversionFactor: u.conversionFactor !== undefined ? u.conversionFactor : (u.isDefault ? 1 : null),
+          minQty: u.minQty !== undefined ? u.minQty : uDefaults.minQty,
+          step: u.step !== undefined ? u.step : uDefaults.step,
+          precision: u.precision !== undefined ? u.precision : uDefaults.precision,
+          isDefault: !!u.isDefault
+        };
+      });
+    }
+
+    const name = (raw.name || '').toLowerCase();
+    const cat = (raw.cat || '').toLowerCase();
+    const sub = (raw.sub || '').toLowerCase();
+
+    let unitIds = [unitId];
+
+    if (name.includes('pvc pipe') || name.includes('pvc conduit') || (sub.includes('pipe') && name.includes('pvc'))) {
+      unitIds = ['piece', 'meter', 'feet', 'inch'];
+    } else if (cat.includes('paint') || sub.includes('paint')) {
+      unitIds = ['can', 'liter', 'ml'];
+    } else if (name.includes('chalk') || name.includes('powder') || name.includes('putty')) {
+      unitIds = ['kilogram', 'gram', 'packet'];
+    } else if (name.includes('nail') || name.includes('screw') || name.includes('bolt') || sub.includes('nail') || sub.includes('screw')) {
+      unitIds = [unitId, 'kilogram', 'gram', 'piece'].filter((v, i, a) => a.indexOf(v) === i);
+    } else if (name.includes('wire') || name.includes('rope') || name.includes('conduit') || name.includes('cable')) {
+      unitIds = [unitId, 'roll', 'coil', 'meter', 'feet'].filter((v, i, a) => a.indexOf(v) === i);
+    } else {
+      unitIds = [unitId, 'piece', 'box', 'packet'].filter((v, i, a) => a.indexOf(v) === i);
+    }
+
+    return unitIds.map(uid => {
+      const uDef = Schema.UNITS[uid] || Schema.UNITS.piece;
+      const uDefaults = Schema.UNIT_DEFAULTS[uid] || Schema.UNIT_DEFAULTS.piece;
+      return {
+        unit: uid,
+        unitId: uid,
+        label: uDef.label,
+        price: price,
+        conversionFactor: uid === unitId ? 1 : null,
+        minQty: uDefaults.minQty,
+        step: uDefaults.step,
+        precision: uDefaults.precision,
+        isDefault: uid === unitId
+      };
+    });
+  }
+
   function migrateProduct(raw) {
     // Map legacy unit string to central unit ID
     const rawUnit = (raw.unit || 'Piece').trim().toLowerCase();
@@ -180,16 +238,7 @@ const ProductService = (function () {
     const defaults = Schema.UNIT_DEFAULTS[unitId] || Schema.UNIT_DEFAULTS.piece;
 
     const price = parseFloat(raw.sellingPrice) || 0;
-
-    const allowedUnits = [{
-      unitId: unitId,
-      label: unitDef.label,
-      price: price,
-      minQty: defaults.minQty,
-      step: defaults.step,
-      precision: defaults.precision,
-      isDefault: true
-    }];
+    const allowedUnits = _getAllowedUnitsForProduct(raw, unitId, price);
 
     const sellingMethod = _deriveSellingMethod(unitId);
 
@@ -207,7 +256,7 @@ const ProductService = (function () {
       allowedUnits: allowedUnits,
       defaultSellingUnit: unitId,
       variantDimensions: _buildVariantDimensions(raw.cat, raw.sub),
-      isActive: true,
+      isActive: raw.isActive !== false,
       purchasePrice: parseFloat(raw.purchasePrice) || null,
       sellingPrice: price,
       gst: parseFloat(raw.gst) || null,
@@ -233,6 +282,8 @@ const ProductService = (function () {
       _row: raw.row || null,
       _col: raw.col || null,
       _displayName: raw.name,
+      isActive: raw.isActive !== false,
+      isDeleted: !!raw.isDeleted
     };
   }
 
@@ -380,6 +431,7 @@ const ProductService = (function () {
           : _buildVariantDimensions(doc._cat || '', doc._subCat || ''),
         currentVariant: doc.currentVariant || null,
         isActive: doc.isActive !== false,
+        isDeleted: !!doc.isDeleted,
         purchasePrice: doc.purchasePrice || null,
         sellingPrice: doc.sellingPrice || 0,
         gst: doc.gst || null,
@@ -472,9 +524,11 @@ const ProductService = (function () {
     return _productCache.get(lookupId) || null;
   }
 
-  function getAllProducts() {
+  function getAllProducts(includeDeleted = false) {
     _ensureCache();
-    return Array.from(_productCache.values());
+    const list = Array.from(_productCache.values());
+    if (includeDeleted) return list;
+    return list.filter(p => !p.isDeleted);
   }
 
   function searchProducts(query, categoryId, subcategoryId) {
@@ -827,6 +881,202 @@ const ProductService = (function () {
     }
   }
 
+  function createProduct(productData) {
+    _ensureCache();
+    
+    let maxId = 0;
+    for (const key of _productCache.keys()) {
+      const numId = parseInt(key.replace('prod_', ''), 10);
+      if (!isNaN(numId) && numId > maxId) maxId = numId;
+    }
+    const newId = maxId + 1;
+    const prodId = 'prod_' + newId;
+
+    const slug = _slugify(productData.name + '_' + newId);
+    const categoryId = _slugify(productData.cat || 'Hardware');
+    const brandId = _slugify(productData.brand || 'Generic');
+    const subCategoryId = productData.sub ? _slugify(productData.sub) : null;
+
+    const price = parseFloat(productData.sellingPrice) || 0;
+    const purchasePrice = parseFloat(productData.purchasePrice) || 0;
+
+    let allowedUnits = [];
+    if (productData.allowedUnits && Array.isArray(productData.allowedUnits) && productData.allowedUnits.length > 0) {
+      allowedUnits = _getAllowedUnitsForProduct({
+        ...productData,
+        allowedUnits: productData.allowedUnits
+      }, productData.defaultSellingUnit || 'piece', price);
+    } else {
+      allowedUnits = _getAllowedUnitsForProduct({
+        name: productData.name,
+        cat: productData.cat,
+        sub: productData.sub
+      }, productData.defaultSellingUnit || 'piece', price);
+    }
+
+    const base = Schema.Product({
+      id: prodId,
+      name: productData.name,
+      slug: slug,
+      description: productData.description || '',
+      brandId: brandId,
+      categoryId: categoryId,
+      subCategoryId: subCategoryId,
+      keywords: Array.isArray(productData.keywords) ? productData.keywords : (productData.keywords ? productData.keywords.split(',').map(s => s.trim()) : []),
+      barcode: productData.barcode || null,
+      sellingMethod: _deriveSellingMethod(productData.defaultSellingUnit || 'piece'),
+      allowedUnits: allowedUnits,
+      defaultSellingUnit: productData.defaultSellingUnit || 'piece',
+      variantDimensions: _buildVariantDimensions(productData.cat, productData.sub),
+      isActive: productData.status !== 'inactive',
+      purchasePrice: purchasePrice,
+      sellingPrice: price,
+      gst: parseFloat(productData.gst) || 18,
+      minStock: parseInt(productData.minStock, 10) || 5,
+      currentStock: parseInt(productData.currentStock, 10) || 0,
+      supplier: productData.supplier || '',
+      rack: productData.rack || '',
+      row: productData.row !== undefined && productData.row !== '' && productData.row !== null ? parseInt(productData.row, 10) : null,
+      col: productData.col || '',
+      variantType: productData.variantType || '',
+      brand: productData.brand || 'Generic',
+      subCat: productData.sub || '',
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+
+    const product = {
+      ...base,
+      _rawId: newId,
+      _cat: productData.cat || 'Hardware',
+      _subCat: productData.sub || '',
+      _rack: productData.rack || '',
+      _row: productData.row !== undefined && productData.row !== '' && productData.row !== null ? parseInt(productData.row, 10) : null,
+      _col: productData.col || '',
+      _displayName: productData.name,
+      isActive: productData.status !== 'inactive',
+      isDeleted: false
+    };
+
+    _productCache.set(prodId, product);
+    saveProductsToDB();
+
+    if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
+      DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, prodId, product);
+    }
+
+    return product;
+  }
+
+  function updateProduct(productId, productData) {
+    _ensureCache();
+    const product = getProduct(productId);
+    if (!product) return null;
+
+    const numId = typeof product.id === 'string' && product.id.startsWith('prod_') ? parseInt(product.id.substring(5), 10) : product.id;
+
+    const slug = _slugify(productData.name !== undefined ? productData.name : product.name) + '_' + numId;
+    const categoryId = _slugify(productData.cat || product._cat || 'Hardware');
+    const brandId = _slugify(productData.brand || product.brand || 'Generic');
+    const subCategoryId = productData.sub !== undefined ? (productData.sub ? _slugify(productData.sub) : null) : product.subCategoryId;
+
+    const price = productData.sellingPrice !== undefined ? parseFloat(productData.sellingPrice) : product.sellingPrice;
+    const purchasePrice = productData.purchasePrice !== undefined ? parseFloat(productData.purchasePrice) : product.purchasePrice;
+
+    let allowedUnits = product.allowedUnits;
+    if (productData.allowedUnits && Array.isArray(productData.allowedUnits)) {
+      allowedUnits = _getAllowedUnitsForProduct({
+        ...productData,
+        allowedUnits: productData.allowedUnits
+      }, productData.defaultSellingUnit || product.defaultSellingUnit || 'piece', price);
+    }
+
+    const updated = {
+      ...product,
+      name: productData.name !== undefined ? productData.name : product.name,
+      slug: slug,
+      description: productData.description !== undefined ? productData.description : product.description,
+      brandId: brandId,
+      categoryId: categoryId,
+      subCategoryId: subCategoryId,
+      keywords: productData.keywords !== undefined ? (Array.isArray(productData.keywords) ? productData.keywords : productData.keywords.split(',').map(s => s.trim())) : product.keywords,
+      barcode: productData.barcode !== undefined ? productData.barcode : product.barcode,
+      allowedUnits: allowedUnits,
+      defaultSellingUnit: productData.defaultSellingUnit !== undefined ? productData.defaultSellingUnit : product.defaultSellingUnit,
+      isActive: productData.status !== undefined ? (productData.status !== 'inactive') : product.isActive,
+      purchasePrice: purchasePrice,
+      sellingPrice: price,
+      gst: productData.gst !== undefined ? parseFloat(productData.gst) : product.gst,
+      minStock: productData.minStock !== undefined ? parseInt(productData.minStock, 10) : product.minStock,
+      currentStock: productData.currentStock !== undefined ? parseInt(productData.currentStock, 10) : product.currentStock,
+      supplier: productData.supplier !== undefined ? productData.supplier : product.supplier,
+      rack: productData.rack !== undefined ? productData.rack : product.rack,
+      row: productData.row !== undefined ? (productData.row !== null && productData.row !== '' ? parseInt(productData.row, 10) : null) : product.row,
+      col: productData.col !== undefined ? productData.col : product.col,
+      variantType: productData.variantType !== undefined ? productData.variantType : product.variantType,
+      brand: productData.brand !== undefined ? productData.brand : product.brand,
+      subCat: productData.sub !== undefined ? productData.sub : product.subCat,
+      notes: productData.notes !== undefined ? productData.notes : product.notes,
+      
+      _cat: productData.cat !== undefined ? productData.cat : product._cat,
+      _subCat: productData.sub !== undefined ? productData.sub : product._subCat,
+      _rack: productData.rack !== undefined ? productData.rack : product._rack,
+      _row: productData.row !== undefined ? (productData.row !== null && productData.row !== '' ? parseInt(productData.row, 10) : null) : product._row,
+      _col: productData.col !== undefined ? productData.col : product._col,
+      _displayName: productData.name !== undefined ? productData.name : product._displayName,
+      isActive: productData.status !== undefined ? (productData.status !== 'inactive') : product.isActive,
+      updatedAt: new Date()
+    };
+
+    _productCache.set(productId, updated);
+    saveProductsToDB();
+
+    if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
+      DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, productId, updated);
+    }
+
+    return updated;
+  }
+
+  function deleteProduct(productId) {
+    _ensureCache();
+    const product = getProduct(productId);
+    if (!product) return false;
+
+    const referenced = _isProductReferencedInCompletedOrders(productId);
+
+    if (referenced) {
+      product.isDeleted = true;
+      product.isActive = false;
+      product.updatedAt = new Date();
+      saveProductsToDB();
+
+      if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
+        DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, productId, product);
+      }
+    } else {
+      _productCache.delete(productId);
+      saveProductsToDB();
+
+      if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
+        DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, productId, { isDeleted: true, isActive: false });
+      }
+    }
+
+    return true;
+  }
+
+  function _isProductReferencedInCompletedOrders(productId) {
+    if (typeof OrderManager === 'undefined') return false;
+    const completed = OrderManager.getCompletedOrders() || [];
+    for (const order of completed) {
+      if (order.items && order.items.some(item => item.productId === productId)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // ── BACKWARD COMPATIBILITY ────────────────────────────────
 
   function toLegacyProduct(schemaProduct) {
@@ -870,6 +1120,9 @@ const ProductService = (function () {
   return {
     // Products
     getProduct,
+    createProduct,
+    updateProduct,
+    deleteProduct,
     saveProductsToDB,
     getAllProducts,
     searchProducts,

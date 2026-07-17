@@ -19,6 +19,51 @@ const OrderManager = (function () {
   let currentOrderId = null; // order being actively edited
   let nextId = 1;
   let nextRefSeq = 1;        // next reference number sequence
+  const undoHistory = {};    // orderId → [{items, timestamp}] — undo snapshots
+  const MAX_UNDO = 50;
+
+  // ── UNDO HELPERS ────────────────────────────────────────
+  function _pushSnapshot(orderId) {
+    const order = getOrder(orderId);
+    if (!order) return;
+    if (!undoHistory[orderId]) undoHistory[orderId] = [];
+    undoHistory[orderId].push({
+      items: JSON.parse(JSON.stringify(order.items)),
+      timestamp: Date.now()
+    });
+    if (undoHistory[orderId].length > MAX_UNDO) {
+      undoHistory[orderId].shift();
+    }
+  }
+
+  function _cloneItems(orderId) {
+    const order = getOrder(orderId);
+    if (!order) return null;
+    return JSON.parse(JSON.stringify(order.items));
+  }
+
+  function undo(orderId) {
+    const order = getActiveOrder(orderId);
+    if (!order) return false;
+    const stack = undoHistory[orderId];
+    if (!stack || stack.length === 0) return false;
+    const snapshot = stack.pop();
+    order.items = snapshot.items;
+    return true;
+  }
+
+  function canUndo(orderId) {
+    const stack = undoHistory[orderId];
+    return !!(stack && stack.length > 0);
+  }
+
+  function clearUndo(orderId) {
+    if (orderId !== undefined) {
+      delete undoHistory[orderId];
+    } else {
+      Object.keys(undoHistory).forEach(k => delete undoHistory[k]);
+    }
+  }
 
   // ── STATUS CONFIG ─────────────────────────────────────────
   // Future pipeline: Quotation → Pending → Picking → Invoiced → Completed → Returned
@@ -129,6 +174,9 @@ const OrderManager = (function () {
 
     // Auto-expire trash older than 3 days
     _expireTrash();
+
+    // Clear undo history (snapshots not persisted)
+    Object.keys(undoHistory).forEach(k => delete undoHistory[k]);
   }
 
   function _expireTrash() {
@@ -492,6 +540,8 @@ const OrderManager = (function () {
     const order = getOrder(orderId);
     if (!order) return null;
 
+    _pushSnapshot(orderId);
+
     const p = ProductService.getProduct(product.id);
     const units = p ? p.allowedUnits || [] : [];
     const defaultUnitId = units.find(u => u.isDefault)?.unitId || units[0]?.unitId || 'piece';
@@ -513,26 +563,25 @@ const OrderManager = (function () {
     }
 
     const calc = ProductService.calculateLineItem(product.id, qty, activeUnitId);
-    const item = {
+    const defaultUnitConf = units.find(u => u.isDefault) || units[0] || { unitId: 'piece', label: 'Piece' };
+    const item = Schema.OrderItem({
       productId: product.id,
       name: product.name,
-      cat: product.cat || (p ? p._cat : ''),
-      rack: product.rack || (p ? p._rack : null),
-      row: product.row || (p ? p._row : null),
-      col: product.col || (p ? p._col : null),
       qty: qty,
       unit: activeUnitId,
       unitLabel: calc ? calc.unitLabel : activeUnitId,
-      grade: activeGrade,
+      defaultUnit: defaultUnitConf.unitId,
+      defaultUnitLabel: defaultUnitConf.label,
       unitPrice: calc ? calc.unitPrice : 0,
       totalPrice: calc ? calc.totalPrice : 0,
       variant: activeVariant,
       variantLabel: variantLabel,
-      // Backward compatibility fields
-      variantId: null,
-      sku: null,
-      locationId: null
-    };
+      grade: activeGrade,
+      rack: product.rack || (p ? p._rack : null),
+      row: product.row || (p ? p._row : null),
+      col: product.col || (p ? p._col : null)
+    });
+    item.cat = product.cat || (p ? p._cat : '');
     order.items.push(item);
 
     // Audit log
@@ -559,7 +608,8 @@ const OrderManager = (function () {
     if (!order) return false;
     const item = _findItem(order, productId, unitId, grade, variant);
     if (!item) return false;
-    item.qty = Math.max(1, parseInt(qty) || 1);
+    _pushSnapshot(orderId);
+    item.qty = Math.max(0.001, parseFloat(qty) || 1);
     item.totalPrice = item.qty * (item.unitPrice || 0);
     return true;
   }
@@ -569,6 +619,7 @@ const OrderManager = (function () {
     if (!order) return false;
     const item = _findItem(order, productId, unitId, grade, variant);
     if (!item) return false;
+    _pushSnapshot(orderId);
     const val = parseFloat(newPrice);
     if (!isNaN(val) && val >= 0) {
       item.unitPrice = val;
@@ -583,6 +634,7 @@ const OrderManager = (function () {
     if (!order) return false;
     const item = _findItem(order, productId, unitId, grade, variant);
     if (!item) return false;
+    _pushSnapshot(orderId);
     const val = parseFloat(newTotalPrice);
     if (!isNaN(val) && val >= 0) {
       item.totalPrice = val;
@@ -595,6 +647,7 @@ const OrderManager = (function () {
   function removeItem(orderId, productId, unitId, grade, variant) {
     const order = getOrder(orderId);
     if (!order) return false;
+    _pushSnapshot(orderId);
     const idx = order.items.findIndex(i =>
       i.productId === productId &&
       i.unit === unitId &&
@@ -604,6 +657,72 @@ const OrderManager = (function () {
     if (idx === -1) return false;
     order.items.splice(idx, 1);
     return true;
+  }
+
+  function changeItemUnit(orderId, productId, oldUnitId, grade, newUnitId, variant) {
+    const order = getOrder(orderId);
+    if (!order) return null;
+
+    _pushSnapshot(orderId);
+
+    const activeGrade = grade || null;
+    const activeVariant = variant || null;
+
+    const oldItem = _findItem(order, productId, oldUnitId, activeGrade, activeVariant);
+    if (!oldItem) return null;
+
+    if (oldUnitId === newUnitId) return { action: 'unchanged', item: oldItem };
+
+    const existingNewItem = _findItem(order, productId, newUnitId, activeGrade, activeVariant);
+    const qty = oldItem.qty;
+
+    const idx = order.items.findIndex(i =>
+      i.productId === productId &&
+      i.unit === oldUnitId &&
+      i.grade === activeGrade &&
+      JSON.stringify(i.variant) === JSON.stringify(activeVariant)
+    );
+    if (idx === -1) return null;
+    order.items.splice(idx, 1);
+
+    if (existingNewItem) {
+      existingNewItem.qty += qty;
+      existingNewItem.totalPrice = existingNewItem.qty * (existingNewItem.unitPrice || 0);
+      return { action: 'merged', item: existingNewItem };
+    }
+
+    const product = ProductService.getProduct(productId);
+    if (!product) return null;
+
+    const calc = ProductService.calculateLineItem(productId, qty, newUnitId);
+    const registryUnit = Schema.UNITS[newUnitId] || { symbol: newUnitId, label: newUnitId };
+
+    const newItem = Schema.OrderItem({
+      productId: product.id,
+      name: product.name,
+      qty: qty,
+      unit: newUnitId,
+      unitLabel: calc ? calc.unitLabel : registryUnit.label,
+      defaultUnit: oldItem.defaultUnit || oldItem.unit,
+      defaultUnitLabel: oldItem.defaultUnitLabel || oldItem.unitLabel || oldItem.unit,
+      unitPrice: calc ? calc.unitPrice : 0,
+      totalPrice: calc ? calc.totalPrice : 0,
+      variant: activeVariant,
+      variantLabel: oldItem.variantLabel,
+      grade: activeGrade,
+      rack: oldItem.rack,
+      row: oldItem.row,
+      col: oldItem.col
+    });
+    newItem.cat = oldItem.cat;
+
+    order.items.push(newItem);
+
+    if (typeof AuditService !== 'undefined') {
+      AuditService.logSale(order.id, newItem, 'unitChanged');
+    }
+
+    return { action: 'changed', item: newItem };
   }
 
   function clearItems(orderId) {
@@ -707,8 +826,12 @@ const OrderManager = (function () {
     updateItemPrice,
     updateItemTotalPrice,
     removeItem,
+    changeItemUnit,
     clearItems,
     generatePickingList,
+    undo,
+    canUndo,
+    clearUndo,
     toJSON,
     syncToDBAdapter,
     STATUS,

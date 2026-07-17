@@ -5,6 +5,15 @@
 // ============================================================
 
 const UIRenderer = (function () {
+  // ── BACK BUTTON HELPER ────────────────────────────────────
+
+  function renderBackButton() {
+    return `<button class="global-back-btn" onclick="window._goBack()" title="Go Back">
+      <i class="ti ti-arrow-left" aria-hidden="true"></i>
+      <span>Back</span>
+    </button>`;
+  }
+
   // ── TOAST ─────────────────────────────────────────────────
 
   function showToast(msg, type = 'default') {
@@ -144,6 +153,7 @@ const UIRenderer = (function () {
     if (el) {
       el.innerHTML = orders.map(o => {
         const cfg = statusConfigFn(o.status);
+        const isCompleted = o.status === 'completed';
         const dateStr = new Date(o.createdAt).toLocaleDateString('en-IN', {
           day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
         });
@@ -154,7 +164,7 @@ const UIRenderer = (function () {
         if (!o.items.length) {
           tableRowsHtml = `
             <tr>
-              <td colspan="4" style="text-align:center; padding:24px; color:var(--text-3);">
+              <td colspan="5" style="text-align:center; padding:24px; color:var(--text-3);">
                 No products in this order.
                 <button class="btn-primary" style="padding:6px 12px; font-size:11px; margin-top:8px; display:inline-flex;" onclick="window._openSearch(${o.id})">
                   <i class="ti ti-plus" aria-hidden="true"></i> Add Products
@@ -164,23 +174,56 @@ const UIRenderer = (function () {
         } else {
           tableRowsHtml = o.items.map(item => {
             const sym = Schema.UNITS[item.unit]?.symbol || item.unit;
+            const product = typeof ProductService !== 'undefined' ? ProductService.getProduct(item.productId) : null;
+            const allowedUnits = product ? (product.allowedUnits || []) : [];
+            const unitOpts = allowedUnits.map(u => {
+              const uSym = Schema.UNITS[u.unitId]?.symbol || u.unitId;
+              return `<option value="${u.unitId}" ${u.unitId === item.unit ? 'selected' : ''}>${uSym}</option>`;
+            }).join('');
+            const unitHtml = unitOpts && allowedUnits.length > 1 && !isCompleted
+              ? `<select style="font-size:10px; padding:1px 2px; border:1px solid var(--border); border-radius:3px; background:var(--surface); color:var(--text); font-family:var(--sans); cursor:pointer; height:20px; outline:none;"
+                  data-variant="${btoa(JSON.stringify(item.variant || ''))}"
+                  onchange="window._listChangeUnit(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value, this.dataset.variant)" onclick="event.stopPropagation();">${unitOpts}</select>`
+              : `<span style="font-size:10px; color:var(--text-3); font-weight:600;">${sym}</span>`;
+            const stepperHtml = !isCompleted
+              ? `<div class="qty-stepper xs" style="display:inline-flex; align-items:center;">
+                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._listStepQty(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', -1)">−</button>
+                  <input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="min-width:24px; width:auto; height:20px; font-size:11px; text-align:center; padding:0 2px; -moz-appearance:textfield;" onclick="event.stopPropagation();" />
+                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._listStepQty(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', 1)">+</button>
+                </div>`
+              : `<span style="font-size:12px;">${item.qty}</span>`;
+            const removeHtml = !isCompleted
+              ? `<button style="background:none; border:none; cursor:pointer; color:var(--text-3); padding:2px; font-size:12px; line-height:1; border-radius:3px; transition:color .15s;"
+                  onclick="event.stopPropagation(); window._listRemoveItem(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}')" title="Remove item">
+                  <i class="ti ti-x" aria-hidden="true"></i>
+                </button>`
+              : '';
             return `
             <tr style="border-bottom:1px solid var(--border-light);">
               <td class="pick-pname" style="padding:6px 4px; font-weight:500;">
                 <div>${item.name}${item.grade ? ` <span style="font-weight:normal;color:var(--text-3);font-size:10px;">(${item.grade})</span>` : ''}</div>
               </td>
               <td style="padding:6px 4px;">
-                <span class="loc-badge sm">${formatShortFn ? formatShortFn(item) : ''}</span>
+                <span class="loc-badge sm" style="text-align:center;">${formatShortFn ? formatShortFn(item) || '-' : '-'}</span>
               </td>
-              <td style="padding:6px 4px; text-align:center;">
-                ${item.qty} <span style="font-size:10px; color:var(--text-3); font-weight:600;">${sym}</span>
+              <td style="padding:6px 4px; white-space:nowrap;">
+                ${stepperHtml} ${unitHtml}
               </td>
               <td style="padding:6px 4px; text-align:right; font-family:var(--mono);">
                 ₹${(parseFloat(item.totalPrice) || 0).toFixed(2)}
               </td>
+              <td style="padding:6px 4px; text-align:center; width:24px;">
+                ${removeHtml}
+              </td>
             </tr>`;
           }).join('');
         }
+
+        const addBtnHtml = !isCompleted
+          ? `<button class="btn-primary" style="padding:6px 12px; font-size:11px; display:inline-flex;" onclick="event.stopPropagation(); window._openSearch(${o.id})">
+              <i class="ti ti-plus" aria-hidden="true"></i> Add Products
+            </button>`
+          : '';
 
         return `
           <div class="order-card-compact">
@@ -231,8 +274,9 @@ const UIRenderer = (function () {
                   <tr style="border-bottom:1px solid var(--border-md);">
                     <th style="padding:6px 4px; text-align:left;">PRODUCT</th>
                     <th style="padding:6px 4px; text-align:left;">LOCATION</th>
-                    <th style="padding:6px 4px; text-align:center;">REQ QTY</th>
+                    <th style="padding:6px 4px; text-align:center;">QTY</th>
                     <th style="padding:6px 4px; text-align:right;">TOTAL</th>
+                    ${!isCompleted ? '<th style="padding:6px 4px; width:24px;"></th>' : ''}
                   </tr>
                 </thead>
                 <tbody>
@@ -242,17 +286,26 @@ const UIRenderer = (function () {
             </div>
 
             <!-- Card Footer -->
-            <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--border); padding-top:12px; margin-top:auto; flex-wrap:wrap; gap:8px;">
-              <div style="font-size:12px; font-weight:600; color:var(--text-2);">
-                Final Bill Amount: <span style="color:var(--blue); font-family:var(--mono); font-size:13px; margin-left:4px;">₹${grandTotal.toFixed(2)}</span>
-              </div>
-              <div style="display:flex; gap:6px;">
+            <div style="border-top:1px dashed var(--border-md); padding-top:10px; margin-top:auto; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+              <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                ${addBtnHtml}
                 <button class="btn-primary" onclick="event.stopPropagation(); window._generatePickingList(${o.id})" style="padding:4px 8px; font-size:11px; height:28px;">
                   <i class="ti ti-list-check" aria-hidden="true"></i> Picking List
                 </button>
                 <button class="btn-secondary" onclick="event.stopPropagation(); window._exportOrderPDF(${o.id})" style="padding:4px 8px; font-size:11px; height:28px;">
                   <i class="ti ti-file-text" aria-hidden="true"></i> PDF
                 </button>
+              </div>
+              <div style="display:flex; align-items:center; gap:10px;">
+                <div style="font-size:12px; font-weight:600; color:var(--text-2); white-space:nowrap;">
+                  Final Bill Amount: <span style="color:var(--blue); font-family:var(--mono); font-size:13px; margin-left:4px;">₹${grandTotal.toFixed(2)}</span>
+                </div>
+                ${!isCompleted ? `
+                  <button class="btn-ghost" style="padding:4px 10px; font-size:11px; height:26px; display:inline-flex; align-items:center; gap:4px; ${OrderManager.canUndo(o.id) ? '' : 'opacity:0.35; pointer-events:none; cursor:not-allowed;'}"
+                    onclick="event.stopPropagation(); window._undoOrder(${o.id})" title="Undo last change">
+                    <i class="ti ti-arrow-back-up" aria-hidden="true"></i> Undo
+                  </button>
+                ` : ''}
               </div>
             </div>
           </div>`;
@@ -340,7 +393,9 @@ const UIRenderer = (function () {
           </button>
         </div>`;
     } else {
+      const isCompleted = order.status === 'completed';
       itemsHtml = `
+        <div class="table-scroll">
         <table class="pick-table">
           <thead>
             <tr>
@@ -356,6 +411,31 @@ const UIRenderer = (function () {
               const unitPrice = parseFloat(item.unitPrice) || 0;
               const totalPrice = parseFloat(item.totalPrice) || 0;
               const sym = Schema.UNITS[item.unit]?.symbol || item.unit;
+
+              const product = typeof ProductService !== 'undefined' ? ProductService.getProduct(item.productId) : null;
+              const allowedUnits = product ? (product.allowedUnits || []) : [];
+              const uConf = allowedUnits.find(u => u.unitId === item.unit);
+              const minVal = uConf ? uConf.minQty : 1;
+              const stepVal = uConf ? uConf.step : 1;
+              const unitOpts = allowedUnits.map(u => {
+                const uSym = Schema.UNITS[u.unitId]?.symbol || u.unitId;
+                return `<option value="${u.unitId}" ${u.unitId === item.unit ? 'selected' : ''}>${uSym}</option>`;
+              }).join('');
+
+              const unitHtml = unitOpts && allowedUnits.length > 1 && !isCompleted
+                ? `<select style="font-size:10px; padding:1px 2px; border:1px solid var(--border); border-radius:3px; background:var(--surface); color:var(--text); font-family:var(--sans); cursor:pointer; height:20px; outline:none;"
+                    data-variant="${btoa(JSON.stringify(item.variant || ''))}"
+                    onchange="window._detailChangeUnit(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value, this.dataset.variant)" onclick="event.stopPropagation();">${unitOpts}</select>`
+                : `<span class="unit-label" style="font-size:11px; font-weight:600; color:var(--text-3); text-transform:lowercase;">${sym}</span>`;
+
+              const qtyHtml = !isCompleted
+                ? `<input type="number" class="qty-value" value="${item.qty}" min="${minVal}" step="${stepVal}" style="min-width:32px; width:auto; font-size:11px; height:24px; text-align:center; padding:0 4px; border:1px solid var(--border-md); border-radius:3px; background:var(--surface); color:var(--text); font-family:var(--sans); outline:none; -moz-appearance:textfield;"
+                    onchange="window._detailQtyCommit(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value)"
+                    onkeydown="if(event.key==='ArrowUp'){event.preventDefault();window._stepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', 1);}
+                      else if(event.key==='ArrowDown'){event.preventDefault();window._stepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', -1);}"
+                    onclick="event.stopPropagation();" />`
+                : `<span style="font-size:12px; font-weight:500;">${item.qty}</span>`;
+
               return `
               <tr>
                 <td class="pick-pname">
@@ -365,28 +445,30 @@ const UIRenderer = (function () {
                     ₹${unitPrice.toFixed(2)}/${sym}
                   </div>
                 </td>
-                <td><span class="loc-badge sm">${formatShortFn(item)}</span></td>
-                <td class="pick-qty-cell" style="display:flex; justify-content:center; align-items:center; gap:6px;">
-                  <div class="qty-stepper sm">
+                <td><span class="loc-badge sm" style="text-align:center;">${formatShortFn(item) || '-'}</span></td>
+                <td class="pick-qty-cell" style="display:flex; align-items:center; gap:6px;">
+                  ${!isCompleted ? `<div class="qty-stepper sm">
                     <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', -1)">-</button>
-                    <input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="width: 28px; font-size:11px; height:24px;" />
+                    ${qtyHtml}
                     <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', 1)">+</button>
-                  </div>
-                  <span class="unit-label" style="font-size:11px; font-weight:600; color:var(--text-3); text-transform:lowercase;">${sym}</span>
+                  </div>` : qtyHtml}
+                  ${unitHtml}
                 </td>
                 <td style="text-align:right;">
                   <div style="display:inline-flex; align-items:center; gap:2px; justify-content:flex-end;">
                     <span style="font-size:10px; color:var(--text-3);">₹</span>
-                    <input type="number" step="0.01" min="0" value="${totalPrice.toFixed(2)}"
-                      style="width:60px; text-align:right; padding:2px 4px; border-radius:4px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-family:var(--mono); font-size:11px; outline:none;"
-                      onchange="window._onTotalPriceEdit(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value)"
-                      onclick="event.stopPropagation();" />
+                    ${!isCompleted
+                      ? `<input type="number" step="0.01" min="0" value="${totalPrice.toFixed(2)}"
+                          style="width:60px; text-align:right; padding:2px 4px; border-radius:4px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-family:var(--mono); font-size:11px; outline:none;"
+                          onchange="window._onTotalPriceEdit(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value)"
+                          onclick="event.stopPropagation();" />`
+                      : `<span style="font-family:var(--mono); font-size:11px;">${totalPrice.toFixed(2)}</span>`}
                   </div>
                 </td>
                 <td class="pick-action-cell">
-                  <button class="del-btn" onclick="event.stopPropagation();window._removeItem(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}')" title="Remove item">
+                  ${!isCompleted ? `<button class="del-btn" onclick="event.stopPropagation();window._removeItem(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}')" title="Remove item">
                     <i class="ti ti-trash" aria-hidden="true"></i>
-                  </button>
+                  </button>` : ''}
                 </td>
               </tr>`;
             }).join('')}
@@ -396,31 +478,30 @@ const UIRenderer = (function () {
               <td></td>
             </tr>
           </tbody>
-        </table>`;
+        </table>
+        </div>`;
     }
 
     container.innerHTML = `
-      <div class="pick-panel pick-compact">
-        <div class="pick-panel-header" style="justify-content:space-between">
-          <div style="display:flex;align-items:center;gap:8px">
-            <i class="ti ti-file-invoice" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
-            <span>${displayName}</span>
-            <i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(${order.id})" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name"></i>
-            <span style="font-family:var(--mono);font-size:12px;color:var(--text-3);margin-left:4px">Ref: ${order.ref}</span>
-          </div>
-          <div style="display:flex;gap:8px;flex-shrink:0">
-            <button class="btn-header primary" onclick="window._openNewOrderFromDetail()" style="padding:5px 12px;font-size:12px">
-              <i class="ti ti-plus" aria-hidden="true"></i> New Order
-            </button>
-            <button class="btn-ghost" onclick="window._deleteOrder(${order.id})" style="margin-left:0">
-              <i class="ti ti-trash" aria-hidden="true"></i> Delete
-            </button>
-            <button class="btn-back btn-secondary" onclick="window._goBack()" style="display:none; align-items:center; justify-content:center; gap:4px; padding:5px 12px; font-size:12px; border-radius:var(--radius-sm); border:1px solid var(--border-md); background:var(--surface); color:var(--text); cursor:pointer;">
-              <i class="ti ti-arrow-left" aria-hidden="true" style="font-size:14px;"></i>
-              <span>Back</span>
-            </button>
-          </div>
+      <div class="page-header">
+        <div class="page-header-left">
+          <i class="ti ti-file-invoice" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
+          <span class="page-title">${displayName}</span>
+          <i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(${order.id})" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name"></i>
+          <span class="page-subtitle" style="font-family:var(--mono)">Ref: ${order.ref}</span>
         </div>
+        <div class="page-header-center"></div>
+        <div class="page-header-right">
+          <button class="btn-header primary" onclick="window._openNewOrderFromDetail()" style="padding:5px 12px;font-size:12px">
+            <i class="ti ti-plus" aria-hidden="true"></i> New Order
+          </button>
+          <button class="btn-ghost" onclick="window._deleteOrder(${order.id})" style="margin-left:0">
+            <i class="ti ti-trash" aria-hidden="true"></i> Delete
+          </button>
+          ${renderBackButton()}
+        </div>
+      </div>
+      <div class="pick-panel pick-compact">
         ${infoHtml}
         <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">
           <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.07em;color:var(--text-3);margin-bottom:8px">Products</div>
@@ -445,6 +526,7 @@ const UIRenderer = (function () {
     if (tableEl && window.makeTableResizable) {
       window.makeTableResizable(tableEl);
     }
+    updateBackButtonVisibility();
   }
 
   // ── SEARCH VIEW (Add Products within an order) ────────────
@@ -456,24 +538,22 @@ const UIRenderer = (function () {
     const displayName = order.customerName || 'Walk-in';
 
     container.innerHTML = `
-      <div class="pick-panel pick-compact">
-        <div class="pick-panel-header" style="justify-content:space-between">
-          <div style="display:flex;align-items:center;gap:8px">
-            <i class="ti ti-search" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
-            <span>Add Products — ${displayName}</span>
-            <i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(${order.id})" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name"></i>
-            <span style="font-family:var(--mono);font-size:12px;color:var(--text-3);margin-left:4px">Ref: ${order.ref}</span>
-          </div>
-          <div style="display:flex; gap:8px;">
-            <button class="btn-back btn-secondary" onclick="window._goBack()" style="display:none; align-items:center; justify-content:center; gap:4px; padding:5px 12px; font-size:12px; border-radius:var(--radius-sm); border:1px solid var(--border-md); background:var(--surface); color:var(--text); cursor:pointer;">
-              <i class="ti ti-arrow-left" aria-hidden="true" style="font-size:14px;"></i>
-              <span>Back</span>
-            </button>
-            <button class="btn-ghost" onclick="window._closeSearch()" style="margin-left:0">
-              <i class="ti ti-x" aria-hidden="true"></i> Close Search
-            </button>
-          </div>
+      <div class="page-header">
+        <div class="page-header-left">
+          <i class="ti ti-search" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
+          <span class="page-title">Add Products — ${displayName}</span>
+          <i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(${order.id})" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name"></i>
+          <span class="page-subtitle" style="font-family:var(--mono)">Ref: ${order.ref}</span>
         </div>
+        <div class="page-header-center"></div>
+        <div class="page-header-right">
+          <button class="btn-ghost" onclick="window._closeSearch()" style="margin-left:0">
+            <i class="ti ti-x" aria-hidden="true"></i> Close Search
+          </button>
+          ${renderBackButton()}
+        </div>
+      </div>
+      <div class="pick-panel pick-compact">
         <div class="search-wrap" style="margin-bottom:12px">
           <i class="ti ti-search search-icon" aria-hidden="true"></i>
           <input
@@ -488,6 +568,7 @@ const UIRenderer = (function () {
         <div class="cats" id="catPills"></div>
         <div class="results" id="searchResults" style="margin-top:12px"></div>
       </div>`;
+    updateBackButtonVisibility();
   }
 
   // ── HISTORY VIEW ──────────────────────────────────────────
@@ -575,17 +656,17 @@ const UIRenderer = (function () {
     }
 
     container.innerHTML = `
-      <div class="pick-panel pick-compact">
-        <div class="pick-panel-header" style="justify-content:space-between; align-items:center;">
-          <div style="display:flex;align-items:center;gap:8px">
-            <i class="ti ti-history" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
-            History
-          </div>
-          <button class="btn-back btn-secondary" onclick="window._goBack()" style="display:none; align-items:center; justify-content:center; gap:4px; padding:5px 12px; font-size:12px; border-radius:var(--radius-sm); border:1px solid var(--border-md); background:var(--surface); color:var(--text); cursor:pointer;">
-            <i class="ti ti-arrow-left" aria-hidden="true" style="font-size:14px;"></i>
-            <span>Back</span>
-          </button>
+      <div class="page-header">
+        <div class="page-header-left">
+          <i class="ti ti-history" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
+          <span class="page-title">History</span>
         </div>
+        <div class="page-header-center"></div>
+        <div class="page-header-right">
+          ${renderBackButton()}
+        </div>
+      </div>
+      <div class="pick-panel pick-compact">
 
         <!-- Sub-tabs: Completed / Trash -->
         <div class="history-tabs">
@@ -646,6 +727,7 @@ const UIRenderer = (function () {
 
       // If trash tab is active, render it immediately
       if (tab === 'trash') window._renderTrashPanel();
+      updateBackButtonVisibility();
     }, 0);
   }
 
@@ -749,7 +831,7 @@ const UIRenderer = (function () {
     document.getElementById('mCat').textContent = catParts.join(' · ');
 
     document.getElementById('mRack').textContent = loc.rack || 'Not assigned';
-    document.getElementById('mDetail').textContent = loc.detail || '—';
+    document.getElementById('mDetail').textContent = loc.detail || '-';
 
     // Update extended detail row if it exists in the modal
     const mVariant = document.getElementById('mVariant');
@@ -759,7 +841,7 @@ const UIRenderer = (function () {
         product.gst ? ('GST: ' + product.gst + '%') : null,
         product.supplier ? ('Supplier: ' + product.supplier) : null
       ].filter(Boolean);
-      mVariant.textContent = variantParts.join(' · ') || '—';
+      mVariant.textContent = variantParts.join(' · ') || '-';
       mVariant.closest('.modal-variant-row') && (mVariant.closest('.modal-variant-row').style.display = variantParts.length ? '' : 'none');
     }
 
@@ -778,7 +860,7 @@ const UIRenderer = (function () {
             <div class="variant-dim-row">
               <span class="variant-dim-label">${dim.label}:</span>
               <select class="variant-dim-select" data-dim-key="${dim.key}" onchange="window._onVariantDimChange('${product.id}', '${dim.key}', this.value)">
-                <option value="">—</option>
+                <option value="">-</option>
                 ${optionsHtml}
               </select>
             </div>`;
@@ -849,7 +931,9 @@ const UIRenderer = (function () {
 
   function getModalQty() {
     const el = document.getElementById('mQtyValue');
-    return Math.max(1, parseInt(el ? el.value : '1', 10) || 1);
+    const val = parseFloat(el ? el.value : '1') || 1;
+    const min = parseFloat(el ? el.min : '1') || 1;
+    return Math.max(min, val);
   }
 
   // ── NEW ORDER MODAL ─────────────────────────────────────
@@ -910,7 +994,7 @@ const UIRenderer = (function () {
     body.innerHTML = pickingList.items.map(item => `
       <tr>
         <td class="pick-pname">${item.name}${item.grade ? ` (${item.grade})` : ''}${item.variantLabel ? ` <span class="order-item-variant">${item.variantLabel}</span>` : ''}</td>
-        <td><span class="loc-badge sm">${formatShortFn(item)}</span></td>
+        <td><span class="loc-badge sm" style="text-align:center;">${formatShortFn(item) || '-'}</span></td>
         <td class="pick-qty-cell">${item.qty} ${Schema.UNITS[item.unit]?.symbol || item.unit}</td>
         <td class="pick-action-cell" style="text-align:center;"><input type="checkbox" style="cursor:pointer; width:16px; height:16px; accent-color:var(--blue);" onclick="this.closest('tr').style.opacity = this.checked ? '0.4' : '1'" /></td>
       </tr>
@@ -936,6 +1020,7 @@ const UIRenderer = (function () {
   return {
     showToast,
     showView,
+    renderBackButton,
     renderCategoryPills,
     renderSearchResults,
     renderOrdersList,

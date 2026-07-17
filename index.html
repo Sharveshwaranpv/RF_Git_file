@@ -34,12 +34,24 @@
       --amber-bg:  #FFFBEB;
       --amber-bd:  #FDE68A;
       --danger:    #DC2626;
+      --red:       #DC2626;
       --success:   #16A34A;
+      --hover:     #F0F0EC;
+      --active:    #E8E8E5;
       --radius:    10px;
       --radius-sm: 6px;
+      --radius-md: 8px;
       --mono:      'JetBrains Mono', monospace;
       --sans:      'Inter', system-ui, sans-serif;
+      --space-xs:  4px;
+      --space-sm:  8px;
+      --space-md:  16px;
+      --space-lg:  24px;
+      --space-xl:  32px;
+      --space-2xl: 48px;
       --shadow:    0 1px 3px rgba(0,0,0,.07), 0 1px 2px rgba(0,0,0,.05);
+      --shadow-sm: 0 1px 2px rgba(0,0,0,.04);
+      --border-light: #EDEDEA;
       --sidebar-w: 240px;
       --workspace-w: 360px;
       --workspace-collapsed-w: 60px;
@@ -229,6 +241,87 @@
       max-width: calc(100% - var(--sidebar-w) - var(--workspace-collapsed-w));
     }
 
+    /* ── Page Layout System ─────────────────────────────────────────────── */
+    .page-layout {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .page-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 48px;
+      padding: 0;
+      margin-bottom: 12px;
+      flex-shrink: 0;
+    }
+
+    .page-header-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .page-header-center {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .page-header-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .page-title {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .page-subtitle {
+      font-size: 12px;
+      color: var(--text-3);
+      white-space: nowrap;
+    }
+
+    .page-content {
+      flex: 1;
+      min-height: 0;
+    }
+
+    /* Back Button in Header */
+    .global-back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 12px;
+      background: none;
+      color: var(--text-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all .15s ease;
+      flex-shrink: 0;
+    }
+
+    .global-back-btn:hover:not(:disabled) {
+      background: var(--bg-hover);
+      color: var(--text);
+    }
+
+    .global-back-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
     /* Mobile sidebar toggle */
     .sidebar-toggle {
       display: none;
@@ -305,10 +398,7 @@
       border-color: var(--blue);
       box-shadow: 0 0 0 3px rgba(37,99,235,.12);
     }
-    .btn-back:hover {
-      background: var(--border-light) !important;
-      border-color: var(--text-3) !important;
-    }
+
     .search-input::placeholder { color: var(--text-3); }
     .resizer, .workspace-resizer {
       transition: background 0.15s;
@@ -318,7 +408,7 @@
     }
 
     /* ── RESULTS ──────────────────────────────────────── */
-    .results { display: flex; flex-direction: column; gap: 7px; }
+    .results { display: flex; flex-direction: column; gap: 8px; }
     .group-label {
       font-size: 10px; font-weight: 600; text-transform: uppercase;
       letter-spacing: .08em; color: var(--text-3);
@@ -333,10 +423,12 @@
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
       transition: border-color .15s, box-shadow .15s;
       box-shadow: var(--shadow);
+      overflow: hidden;
     }
     .prod-card:hover { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(37,99,235,.08); }
-    .prod-name { font-size: 14px; font-weight: 500; }
-    .prod-cat { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+    .prod-info { min-width: 0; flex: 1; overflow: hidden; }
+    .prod-name { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .prod-cat { font-size: 12px; color: var(--text-3); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* ── LOCATION BADGE ───────────────────────────────── */
     .loc-badge {
@@ -404,6 +496,7 @@
       max-width: 400px; width: 100%;
       box-shadow: 0 20px 60px rgba(0,0,0,.25);
       transform: translateY(10px); transition: transform .2s;
+      overflow: hidden;
     }
     .modal-overlay.open .modal { transform: translateY(0); }
 
@@ -433,7 +526,7 @@
       background: var(--blue); color: #fff; border: none;
       border-radius: var(--radius-sm); font-size: 14px; font-weight: 500;
       cursor: pointer; font-family: var(--sans);
-      display: flex; align-items: center; justify-content: center; gap: 7px;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
     }
     .btn-add-full:hover { background: var(--blue-dk); }
 
@@ -454,22 +547,6 @@
     /* ═══════════════════════════════════════════════════════
        ORDER MANAGEMENT STYLES
        ═══════════════════════════════════════════════════════ */
-
-    .dashboard-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 1rem;
-    }
-    .dashboard-title {
-      font-size: 18px;
-      font-weight: 600;
-    }
-    .dashboard-count {
-      font-size: 12px;
-      color: var(--text-3);
-      margin-top: 2px;
-    }
 
     .order-card {
       background: var(--surface);
@@ -558,6 +635,7 @@
       gap: 12px;
       box-shadow: var(--shadow-sm);
       transition: border-color .15s, box-shadow .15s;
+      min-width: 0;
     }
     .order-card-compact:hover {
       border-color: var(--blue);
@@ -586,40 +664,6 @@
     .order-info-row:last-child { border-bottom: none; }
     .order-info-label { font-size: 12px; color: var(--text-3); font-weight: 500; }
     .order-info-value { font-size: 13px; color: var(--text); font-weight: 500; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-    .qty-stepper {
-      display: inline-flex; align-items: center;
-      border: 1px solid var(--border-md); border-radius: var(--radius-sm);
-      overflow: hidden; background: var(--bg);
-    }
-    .qty-btn {
-      width: 34px; height: 34px;
-      display: flex; align-items: center; justify-content: center;
-      background: var(--surface); border: none; cursor: pointer;
-      font-size: 17px; font-weight: 600; color: var(--text-2);
-      font-family: var(--sans); line-height: 1;
-      transition: background .15s, color .15s;
-      touch-action: manipulation;
-    }
-    .qty-btn:hover { background: var(--blue-lt); color: var(--blue); }
-    .qty-btn:active { background: var(--blue); color: #fff; }
-    .qty-value {
-      min-width: 34px; text-align: center;
-      font-size: 14px; font-weight: 600; color: var(--text);
-      padding: 0 4px; user-select: none;
-    }
-    input.qty-input {
-      border: none; outline: none; background: transparent;
-      font-family: var(--sans); cursor: text;
-      -moz-appearance: textfield;
-    }
-    input.qty-input::-webkit-outer-spin-button,
-    input.qty-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-    input.qty-input:focus { background: var(--blue-lt); color: var(--blue); border-radius: 2px; }
-    .qty-stepper.sm .qty-btn { width: 26px; height: 26px; font-size: 14px; }
-    .qty-stepper.sm .qty-value { min-width: 22px; font-size: 13px; }
-    .qty-stepper.lg .qty-btn { width: 40px; height: 40px; font-size: 19px; }
-    .qty-stepper.lg .qty-value { min-width: 44px; font-size: 16px; }
 
     .form-group { margin-bottom: 14px; }
     .form-label {
@@ -710,6 +754,7 @@
       box-shadow: 0 8px 24px rgba(0,0,0,.12);
       padding: 4px;
       min-width: 140px;
+      max-width: 200px;
       z-index: 50;
       display: none;
       opacity: 0;
@@ -793,7 +838,10 @@
     .qty-stepper.sm .qty-btn { width: 32px; height: 32px; font-size: 14px; }
     .qty-stepper.sm .qty-btn:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
     .qty-stepper.sm .qty-btn:last-child  { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
-    .qty-stepper.sm .qty-value { min-width: 44px; max-width: 56px; height: 32px; font-size: 13px; }
+    .qty-stepper.sm .qty-value { min-width: 36px; width: auto; max-width: 80px; height: 32px; font-size: 13px; padding: 0 4px; }
+
+    .qty-stepper.xs .qty-btn { width: 22px; height: 20px; font-size: 12px; border-radius: 3px; }
+    .qty-stepper.xs .qty-value { min-width: 24px; width: auto; height: 20px; font-size: 11px; padding: 0 2px; }
 
     .qty-stepper.lg .qty-btn { width: 44px; height: 44px; font-size: 19px; }
     .qty-stepper.lg .qty-btn:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
@@ -815,6 +863,8 @@
       margin-bottom: 12px; color: var(--text);
     }
     .pick-panel-header i { font-size: 18px; color: var(--amber); }
+
+    .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
     .pick-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: auto; }
     .pick-table th {
@@ -896,6 +946,33 @@
     }
     .btn-header.ghost:hover { color: var(--text); background: var(--bg); }
 
+    /* ── CATEGORY PILLS ──────────────────────────────────── */
+    .cats { display: flex; flex-wrap: wrap; gap: 6px; }
+    .cat-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 14px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-2);
+      font-size: 13px; font-weight: 500;
+      font-family: var(--sans);
+      cursor: pointer;
+      transition: background .15s, color .15s, border-color .15s;
+      white-space: nowrap;
+    }
+    .cat-pill:hover { background: var(--bg); border-color: var(--border-md); }
+    .cat-pill.active {
+      background: var(--blue); color: #fff;
+      border-color: var(--blue);
+    }
+    .cat-pill-orders {
+      border-style: dashed;
+    }
+    .cat-pill-orders.active {
+      border-style: solid;
+    }
+
     /* ── RESPONSIVE ────────────────────────────────────── */
     @media (max-width: 768px) {
       .sidebar {
@@ -910,7 +987,6 @@
         padding: .75rem;
       }
       .mobile-header { display: flex; }
-      .btn-back { display: none !important; }
       .sidebar-toggle { display: flex; }
       .sidebar-backdrop.open { display: block; }
     }
@@ -951,6 +1027,7 @@
     
     .order-workspace-header {
       padding: 1rem;
+      padding-right: 48px;
       border-bottom: 1px solid var(--border);
       display: flex;
       flex-direction: column;
@@ -1351,6 +1428,37 @@
       font-weight: 400;
       margin-top: 1px;
     }
+
+    /* ── PRODUCT MANAGEMENT DASHBOARD STYLES ──────────────── */
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .dashboard-card {
+      background: var(--surface);
+      border: 1px solid var(--border-md);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: var(--shadow-sm);
+    }
+    .dashboard-card-title {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-3);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .dashboard-card-value {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text);
+      font-family: var(--sans);
+    }
   </style>
 </head>
 <body>
@@ -1514,16 +1622,22 @@
       <div class="logo-icon"><i class="ti ti-building-store" aria-hidden="true"></i></div>
       <div class="logo-name">StorePilot</div>
     </div>
-    <button class="btn-header secondary" onclick="window._goBack()">
-      <i class="ti ti-arrow-left" aria-hidden="true"></i>
-      <span>Back</span>
-    </button>
   </div>
 
   <!-- ═══════════════════════════════════════════════════
        VIEW 1: PRODUCT SEARCH (DEFAULT LANDING PAGE)
        ═══════════════════════════════════════════════════ -->
   <div id="productSearchView">
+    <div class="page-header">
+      <div class="page-header-left"></div>
+      <div class="page-header-center"></div>
+      <div class="page-header-right">
+        <button class="global-back-btn" onclick="window._goBack()" title="Go Back">
+          <i class="ti ti-arrow-left" aria-hidden="true"></i>
+          <span>Back</span>
+        </button>
+      </div>
+    </div>
     <div class="search-box" style="display:flex; align-items:center; gap:12px;">
       <div class="search-wrap" style="flex:1;">
         <i class="ti ti-search search-icon" aria-hidden="true"></i>
@@ -1536,10 +1650,6 @@
           spellcheck="false"
         />
       </div>
-      <button class="btn-back btn-secondary" onclick="window._goBack()" style="display:none; align-items:center; justify-content:center; gap:6px; height:36px; padding:0 16px; border-radius:6px; background:var(--surface); border:1px solid var(--border-md); color:var(--text); cursor:pointer; font-weight:500; font-size:13px; font-family:var(--sans);" title="Go Back">
-        <i class="ti ti-arrow-left" aria-hidden="true" style="font-size:16px;"></i>
-        <span>Back</span>
-      </button>
     </div>
     <main class="results" id="productSearchResults" aria-label="Product search results"></main>
   </div>
@@ -1548,18 +1658,21 @@
        VIEW 2: ORDERS LIST
        ═══════════════════════════════════════════════════ -->
   <div id="ordersListView" style="display:none">
-    <div class="dashboard-header" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-      <div>
-        <div class="dashboard-title">Customer Orders</div>
-        <div class="dashboard-count" id="ordersCount">Loading...</div>
+    <div class="page-header">
+      <div class="page-header-left">
+        <div>
+          <div class="page-title">Customer Orders</div>
+          <div class="page-subtitle" id="ordersCount">Loading...</div>
+        </div>
       </div>
-      <div style="display:flex; align-items:center; gap:8px;">
+      <div class="page-header-center"></div>
+      <div class="page-header-right">
         <button class="btn-header primary" onclick="openNewOrder()">
           <i class="ti ti-plus" aria-hidden="true"></i>
           <span>New Order</span>
         </button>
-        <button class="btn-back btn-secondary" onclick="window._goBack()" style="display:none; align-items:center; justify-content:center; gap:6px; height:36px; padding:0 16px; border-radius:6px; background:var(--surface); border:1px solid var(--border-md); color:var(--text); cursor:pointer; font-weight:500; font-size:13px; font-family:var(--sans);" title="Go Back">
-          <i class="ti ti-arrow-left" aria-hidden="true" style="font-size:16px;"></i>
+        <button class="global-back-btn" onclick="window._goBack()" title="Go Back">
+          <i class="ti ti-arrow-left" aria-hidden="true"></i>
           <span>Back</span>
         </button>
       </div>
@@ -1586,48 +1699,136 @@
        VIEW 6: INVENTORY / DATABASE TABLE
        ═══════════════════════════════════════════════════ -->
   <div id="inventoryView" style="display:none">
-    <div class="pick-panel" style="margin-top:0">
-      <div class="pick-panel-header" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-        <div style="display:flex; align-items:center; gap:8px">
-          <i class="ti ti-box" aria-hidden="true" style="font-size:18px; color:var(--blue)"></i>
-          <span>Inventory Master Table</span>
-        </div>
-        <div style="display:flex; align-items:center; gap:12px;">
-          <div class="search-wrap" style="width:250px; margin-bottom:0;">
-            <i class="ti ti-search search-icon" aria-hidden="true"></i>
-            <input
-              class="search-input"
-              id="inventorySearchInput"
-              type="text"
-              placeholder="Search..."
-              oninput="window._filterInventoryTable()"
-              style="padding:6px 12px 6px 32px; font-size:13px;"
-            />
-          </div>
-          <button class="btn-primary" onclick="window._addNewInventoryProduct()" style="padding:6px 12px; font-size:12px; height:36px;">
-            <i class="ti ti-plus" aria-hidden="true"></i> Add Product
-          </button>
-          <button class="btn-back btn-secondary" onclick="window._goBack()" style="display:none; align-items:center; justify-content:center; gap:6px; height:36px; padding:0 16px; border-radius:6px; background:var(--surface); border:1px solid var(--border-md); color:var(--text); cursor:pointer; font-weight:500; font-size:13px; font-family:var(--sans);" title="Go Back">
-            <i class="ti ti-arrow-left" aria-hidden="true" style="font-size:16px;"></i>
-            <span>Back</span>
-          </button>
-        </div>
+    <!-- View Header -->
+    <div class="page-header" style="margin-bottom:16px;">
+      <div class="page-header-left">
+        <i class="ti ti-box" aria-hidden="true" style="font-size:18px; color:var(--blue)"></i>
+        <span class="page-title">Product Management</span>
       </div>
-      <div style="overflow-x:auto; margin-top:12px; border:1px solid var(--border); border-radius:var(--radius-sm);">
+      <div class="page-header-right" style="gap:8px;">
+        <button class="btn-primary" onclick="window._pmOpenAddModal()" style="padding:0 12px; font-size:12px; height:32px;">
+          <i class="ti ti-plus" aria-hidden="true"></i> Add Product
+        </button>
+        <button class="btn-secondary" disabled style="padding:0 12px; font-size:12px; height:32px; opacity:0.5; cursor:not-allowed;">
+          Import
+        </button>
+        <button class="btn-secondary" disabled style="padding:0 12px; font-size:12px; height:32px; opacity:0.5; cursor:not-allowed;">
+          Export
+        </button>
+        <button class="btn-secondary" onclick="window._pmRefresh()" style="padding:0 10px; font-size:12px; height:32px;" title="Refresh list">
+          <i class="ti ti-refresh" aria-hidden="true"></i>
+        </button>
+        <button class="global-back-btn" onclick="window._goBack()" title="Go Back">
+          <i class="ti ti-arrow-left" aria-hidden="true"></i>
+          <span>Back</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Dashboard Summary Grid -->
+    <div class="dashboard-grid" id="pmDashboardGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; margin-bottom:16px;">
+      <div class="dashboard-card">
+        <div class="dashboard-card-title">Total Products</div>
+        <div class="dashboard-card-value" id="pmStatTotal">—</div>
+      </div>
+      <div class="dashboard-card">
+        <div class="dashboard-card-title">Active / Inactive</div>
+        <div class="dashboard-card-value" id="pmStatStatus" style="font-size:15px; margin-top:2px;">—</div>
+      </div>
+      <div class="dashboard-card" id="pmCardLowStock" onclick="window._pmToggleDashboardFilter('lowStock')" style="cursor:pointer; transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;">
+        <div class="dashboard-card-title">Low Stock</div>
+        <div class="dashboard-card-value" id="pmStatLowStock" style="color:#D97706">—</div>
+      </div>
+      <div class="dashboard-card" id="pmCardOutOfStock" onclick="window._pmToggleDashboardFilter('outOfStock')" style="cursor:pointer; transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;">
+        <div class="dashboard-card-title">Out of Stock</div>
+        <div class="dashboard-card-value" id="pmStatOutOfStock" style="color:#DC2626">—</div>
+      </div>
+      <div class="dashboard-card" style="grid-column: span 2;">
+        <div class="dashboard-card-title">Inventory Value</div>
+        <div class="dashboard-card-value" id="pmStatValue" style="color:var(--blue)">—</div>
+      </div>
+      <div class="dashboard-card">
+        <div class="dashboard-card-title">Categories</div>
+        <div class="dashboard-card-value" id="pmStatCategories">—</div>
+      </div>
+      <div class="dashboard-card">
+        <div class="dashboard-card-title">Brands</div>
+        <div class="dashboard-card-value" id="pmStatBrands">—</div>
+      </div>
+      <div class="dashboard-card">
+        <div class="dashboard-card-title">Number of Racks</div>
+        <div class="dashboard-card-value" id="pmStatLocations">—</div>
+      </div>
+    </div>
+
+    <!-- Filter & Sort Bar -->
+    <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:var(--surface); border:1px solid var(--border-md); border-radius:var(--radius-sm); padding:10px 14px; margin-bottom:12px;">
+      <div class="search-wrap" style="width:200px; margin-bottom:0; flex-shrink:0;">
+        <i class="ti ti-search search-icon" aria-hidden="true"></i>
+        <input class="search-input" id="pmSearchInput" type="text" placeholder="Search name..." oninput="window._pmApplyFilters()" style="padding:6px 12px 6px 32px; font-size:13px;" />
+      </div>
+      <select id="pmFilterCategory" onchange="window._pmApplyFilters()" style="height:32px; padding:0 6px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer;">
+        <option value="">All Categories</option>
+      </select>
+      <select id="pmFilterBrand" onchange="window._pmApplyFilters()" style="height:32px; padding:0 6px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer;">
+        <option value="">All Brands</option>
+      </select>
+      <select id="pmFilterLocation" onchange="window._pmApplyFilters()" style="height:32px; padding:0 6px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer;">
+        <option value="">All Locations</option>
+      </select>
+      <select id="pmFilterStatus" onchange="window._pmApplyFilters()" style="height:32px; padding:0 6px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer;">
+        <option value="">All Statuses</option>
+        <option value="active">Active Only</option>
+        <option value="inactive">Inactive Only</option>
+      </select>
+      <select id="pmSortBy" onchange="window._pmApplyFilters()" style="height:32px; padding:0 6px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer; margin-left:auto;">
+        <option value="name">Sort by Name</option>
+        <option value="sellingPrice">Sort by Price</option>
+        <option value="currentStock">Sort by Stock</option>
+        <option value="updatedAt">Sort by Updated</option>
+      </select>
+      <select id="pmSortOrder" onchange="window._pmApplyFilters()" style="height:32px; padding:0 6px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer;">
+        <option value="asc">Ascending</option>
+        <option value="desc">Descending</option>
+      </select>
+    </div>
+
+    <!-- Bulk Actions Row -->
+    <div id="pmBulkActionsContainer" style="display:none; align-items:center; gap:8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; padding:8px 12px; margin-bottom:12px; font-size:12px; color:#1e40af;">
+      <span id="pmBulkSelectedCount" style="font-weight:600;">0 products selected</span>
+      <select id="pmBulkActionSelect" onchange="window._pmExecuteBulkAction(this.value)" style="height:28px; padding:0 6px; border-radius:4px; border:1px solid #bfdbfe; background:var(--surface); color:var(--text); font-size:11px; font-weight:500; outline:none; cursor:pointer; margin-left:8px;">
+        <option value="">Choose Bulk Action...</option>
+        <option value="archive">Bulk Archive</option>
+        <option value="activate">Bulk Activate</option>
+        <option value="delete">Bulk Delete</option>
+        <option value="updateCategory">Bulk Update Category</option>
+        <option value="updateBrand">Bulk Update Brand</option>
+        <option value="updateLocation">Bulk Update Location</option>
+      </select>
+      <button class="btn-ghost" onclick="window._pmClearSelection()" style="padding:4px 8px; font-size:11px; height:28px; border:none; color:var(--text-3); background:transparent; cursor:pointer;">Cancel</button>
+    </div>
+
+    <!-- Products Master Table Panel -->
+    <div class="pick-panel" style="margin-top:0">
+      <div style="overflow-x:auto; border:1px solid var(--border); border-radius:var(--radius-sm); position:relative;">
         <table class="pick-table" style="table-layout:auto; min-width:1300px; border-collapse:collapse; width:100%;" id="inventoryTable">
-          <thead>
+          <thead style="position:sticky; top:0; background:var(--surface); z-index:5;">
             <tr>
-              <th style="width:60px; padding:10px 8px; border-bottom:2px solid var(--border-md);">ID</th>
-              <th style="width:280px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Product Name</th>
-              <th style="width:130px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Category</th>
-              <th style="width:130px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Subcategory</th>
-              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Location</th>
-              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Selling Price (₹)</th>
-              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Cost Price (₹)</th>
-              <th style="width:90px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Stock</th>
-              <th style="width:90px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Grade</th>
-              <th style="width:150px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Allowed Units</th>
-              <th style="width:70px; text-align:center; padding:10px 8px; border-bottom:2px solid var(--border-md);">Actions</th>
+              <th style="width:40px; padding:10px 8px; text-align:center;"><input type="checkbox" id="pmSelectAllCheckbox" onclick="window._pmToggleSelectAll(this.checked)" style="cursor:pointer;" /></th>
+              <th style="width:250px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Product Name</th>
+              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Brand</th>
+              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Category</th>
+              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Subcategory</th>
+              <th style="width:80px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Rack</th>
+              <th style="width:60px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Row</th>
+              <th style="width:60px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Col</th>
+              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Selling Price</th>
+              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Cost Price</th>
+              <th style="width:80px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Stock</th>
+              <th style="width:80px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Min Stock</th>
+              <th style="width:90px; padding:10px 8px; border-bottom:2px solid var(--border-md); text-align:center;">Status</th>
+              <th style="width:130px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Last Updated</th>
+              <th style="width:120px; text-align:center; padding:10px 8px; border-bottom:2px solid var(--border-md);">Actions</th>
             </tr>
           </thead>
           <tbody id="inventoryTableBody">
@@ -1635,6 +1836,166 @@
           </tbody>
         </table>
       </div>
+
+      <!-- Pagination Footer -->
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; padding-top:10px; border-top:1px solid var(--border-light); font-size:12px; color:var(--text-3);">
+        <div id="pmPaginationInfo">Showing 0 to 0 of 0 products</div>
+        <div id="pmPaginationControls" style="display:flex; gap:8px; align-items:center;">
+          <button class="btn-secondary" id="pmPrevPageBtn" onclick="window._pmPrevPage()" style="padding:4px 10px; font-size:12px; height:28px;">Previous</button>
+          <span style="font-size:12px; color:var(--text-2); display:flex; align-items:center; gap:4px;">
+            Page 
+            <select id="pmPageSelect" onchange="window._pmJumpToPage(this.value)" style="padding:2px 6px; font-size:12px; border:1px solid var(--border-md); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); cursor:pointer;">
+              <!-- Options populated dynamically -->
+            </select>
+            of <span id="pmTotalPagesLabel">1</span>
+          </span>
+          <button class="btn-secondary" id="pmNextPageBtn" onclick="window._pmNextPage()" style="padding:4px 10px; font-size:12px; height:28px;">Next</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRODUCT CRUD DIALOG / MODAL FORM -->
+  <div class="modal-overlay" id="pmProductModal" style="display:none; z-index:120;" onclick="if(event.target===this)window._pmCloseProductModal()" role="dialog" aria-modal="true" aria-labelledby="pmModalTitle">
+    <div class="modal" style="max-width:650px; width:90%; max-height:85vh; overflow-y:auto; padding:20px;">
+      <div class="modal-head" style="margin-bottom:12px; display:flex; justify-content:space-between; align-items:flex-start;">
+        <div>
+          <div class="modal-title" id="pmModalTitle" style="font-size:16px; font-weight:600; color:var(--text)">Add Product</div>
+          <div class="modal-sub" id="pmModalSub" style="font-size:12px; color:var(--text-3); margin-top:3px">Enter details for the new product</div>
+        </div>
+        <button class="close-btn" onclick="window._pmCloseProductModal()" aria-label="Close" style="background:none; border:none; cursor:pointer; color:var(--text-3);">
+          <i class="ti ti-x" aria-hidden="true" style="font-size:16px;"></i>
+        </button>
+      </div>
+      
+      <form id="pmProductForm" onsubmit="window._pmSaveProduct(event)">
+        <input type="hidden" id="pmProductId" />
+        
+        <!-- Friendly validation alert area -->
+        <div id="pmFormValidationAlert" style="display:none; padding:8px 12px; margin-bottom:12px; background:#FEE2E2; border:1px solid #FCA5A5; border-radius:6px; color:#991B1B; font-size:12px; font-weight:500;"></div>
+        
+        <!-- Form Fields Grid -->
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
+          <!-- Left Side -->
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Product Name *</label>
+              <input type="text" id="pmFormName" required style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" />
+            </div>
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Brand *</label>
+              <input type="text" id="pmFormBrand" required style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="Generic" />
+            </div>
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Category *</label>
+              <input type="text" id="pmFormCategory" required style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" />
+            </div>
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Subcategory</label>
+              <input type="text" id="pmFormSubcategory" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" />
+            </div>
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Description</label>
+              <textarea id="pmFormDescription" style="width:100%; height:60px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none; resize:none; font-family:var(--sans);"></textarea>
+            </div>
+            
+            <!-- Location (Rack-Row-Col) -->
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
+              <div>
+                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Rack</label>
+                <input type="text" id="pmFormRack" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="e.g. B" />
+              </div>
+              <div>
+                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Row</label>
+                <input type="number" id="pmFormRow" min="1" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="e.g. 1" />
+              </div>
+              <div>
+                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Column</label>
+                <input type="text" id="pmFormCol" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="e.g. b" />
+              </div>
+            </div>
+          </div>
+          
+          <!-- Right Side -->
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div>
+                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Selling Price *</label>
+                <input type="number" step="0.01" min="0" id="pmFormSellingPrice" required style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none; font-family:var(--mono);" />
+              </div>
+              <div>
+                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Cost Price *</label>
+                <input type="number" step="0.01" min="0" id="pmFormCostPrice" required style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none; font-family:var(--mono);" />
+              </div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;">
+              <div>
+                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">GST (%)</label>
+                <input type="number" min="0" max="28" id="pmFormGST" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="18" />
+              </div>
+              <div>
+                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Stock *</label>
+                <input type="number" min="0" id="pmFormStock" required style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" />
+              </div>
+              <div>
+                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Min Stock</label>
+                <input type="number" min="0" id="pmFormMinStock" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="5" />
+              </div>
+            </div>
+            
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Supplier</label>
+              <input type="text" id="pmFormSupplier" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" />
+            </div>
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Keywords (comma separated)</label>
+              <input type="text" id="pmFormKeywords" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="welding, rod, mild steel" />
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+              <div>
+                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Status</label>
+                <select id="pmFormStatus" style="width:100%; height:34px; padding:0 8px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; font-weight:500; outline:none; cursor:pointer;">
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              </div>
+              <div>
+                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Variant Type</label>
+                <input type="text" id="pmFormVariantType" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="e.g. Mild Steel" />
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Unit Selection (Selling Unit System) -->
+        <div style="margin-top:12px; border-top:1px solid var(--border-light); padding-top:10px;">
+          <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Selling Unit Configuration</label>
+          <div style="display:grid; grid-template-columns:1fr 2fr; gap:16px;">
+            <div>
+              <label style="font-size:10px; font-weight:600; color:var(--text-3); display:block; margin-bottom:2px;">Default Selling Unit *</label>
+              <select id="pmFormDefaultUnit" required onchange="window._pmOnDefaultUnitChange(this.value)" style="width:100%; height:32px; padding:0 8px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer;"></select>
+            </div>
+            <div>
+              <label style="font-size:10px; font-weight:600; color:var(--text-3); display:block; margin-bottom:4px;">Allowed Selling Units (Select all that apply)</label>
+              <div id="pmFormAllowedUnitsCheckboxes" style="display:flex; flex-wrap:wrap; gap:8px 12px; padding:4px 0;">
+                <!-- Dynamically populated checkboxes -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Notes Field -->
+        <div style="margin-top:10px;">
+          <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Notes (Archived reasons, audit comments, etc.)</label>
+          <input type="text" id="pmFormNotes" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" />
+        </div>
+
+        <!-- Form Actions -->
+        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px; border-top:1px solid var(--border-light); padding-top:12px;">
+          <button type="button" class="btn-ghost" onclick="window._pmCloseProductModal()" style="height:36px; padding:0 16px; border:none; cursor:pointer; background:transparent;">Cancel</button>
+          <button type="submit" class="btn-primary" style="height:36px; padding:0 16px; cursor:pointer; font-weight:600;">Save Product</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -1649,6 +2010,7 @@
         <i class="ti ti-clipboard-list" aria-hidden="true"></i>
         Picking List
       </div>
+      <div class="table-scroll">
       <table class="pick-table" aria-label="Picking list" style="table-layout:auto">
         <thead>
           <tr>
@@ -1662,6 +2024,7 @@
           <tr><td colspan="4" class="pick-empty">No items added yet.</td></tr>
         </tbody>
       </table>
+      </div>
       <div class="pick-actions" id="pickPanelActions">
         <button class="btn-secondary" onclick="window._exportPickingListPDF()">
           <i class="ti ti-printer" aria-hidden="true"></i> Print / PDF
@@ -1700,10 +2063,10 @@
       <div class="loc-card-detail" id="mDetail"></div>
     </div>
 
-    <div class="qty-row" style="display:flex; align-items:center; gap:12px; margin-top:16px;">
-      <span class="qty-label" style="font-weight:600; font-size:14px; width:80px;">Req Qty:</span>
-      <div style="display:flex; align-items:center; gap:8px; flex:1;">
-        <div class="qty-stepper lg" style="flex:1;">
+    <div style="margin-top:16px;">
+      <div style="font-weight:600; font-size:14px; margin-bottom:8px;">Req Qty:</div>
+      <div style="display:flex; justify-content:center;">
+        <div class="qty-stepper lg">
           <button type="button" class="qty-btn" onclick="window._stepModalQty(-1)" aria-label="Decrease quantity">−</button>
           <input type="number" class="qty-value qty-input" id="mQtyValue" value="1" min="1" inputmode="numeric" aria-label="Quantity"
             onclick="this.select()"
@@ -1714,13 +2077,17 @@
             oninput="window._onModalQtyChange();" />
           <button type="button" class="qty-btn" onclick="window._stepModalQty(1)" aria-label="Increase quantity">+</button>
         </div>
-        <select id="mUnitSelect" class="qty-unit-select" onchange="window._onModalUnitChange()" style="padding:6px 12px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; font-weight:500; height:38px; cursor:pointer; outline:none; display:inline-block;"></select>
       </div>
     </div>
 
+    <div style="margin-top:12px;">
+      <div style="font-weight:600; font-size:14px; margin-bottom:8px;">Unit:</div>
+      <select id="mUnitSelect" class="qty-unit-select" onchange="window._onModalUnitChange()" style="width:100%; padding:6px 12px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; font-weight:500; height:38px; cursor:pointer; outline:none;"></select>
+    </div>
+
     <div class="grade-row" id="mGradeRow" style="display:none; align-items:center; gap:12px; margin-top:12px;">
-      <span class="grade-label" style="font-weight:600; font-size:14px; width:80px;">Grade:</span>
-      <select id="mGradeSelect" class="qty-unit-select" style="flex:1; padding:6px 12px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; font-weight:500; height:38px; cursor:pointer; outline:none;">
+      <span class="grade-label" style="font-weight:600; font-size:14px; flex-shrink:0;">Grade:</span>
+      <select id="mGradeSelect" class="qty-unit-select" style="flex:1; min-width:0; padding:6px 12px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; font-weight:500; height:38px; cursor:pointer; outline:none;">
         <option value="4kg">4kg Thickness</option>
         <option value="6kg">6kg Thickness</option>
         <option value="8kg">8kg Thickness</option>
