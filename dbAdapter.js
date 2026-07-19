@@ -46,7 +46,7 @@ const DBAdapter = (function () {
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed : [parsed];
     } catch (e) {
-      console.error('[DBAdapter] getAll error:', e);
+      ErrorLogger.error('getAll error', { module: 'DBAdapter', fn: '_getAll', stack: e.stack });
       return [];
     }
   }
@@ -57,7 +57,7 @@ const DBAdapter = (function () {
       localStorage.setItem(key, JSON.stringify(data));
       return true;
     } catch (e) {
-      console.error('[DBAdapter] setAll error:', e);
+      ErrorLogger.error('setAll error', { module: 'DBAdapter', fn: '_setAll', stack: e.stack });
       return false;
     }
   }
@@ -143,7 +143,7 @@ const DBAdapter = (function () {
       });
       return true;
     } catch (e) {
-      console.error('[DBAdapter] batchWrite error:', e);
+      ErrorLogger.error('batchWrite error', { module: 'DBAdapter', fn: 'batchWrite', stack: e.stack });
       return false;
     }
   }
@@ -195,7 +195,7 @@ const DBAdapter = (function () {
       });
       return { docs, source: 'firestore' };
     } catch (e) {
-      console.warn(`[DBAdapter] Firestore read failed for "${collection}":`, e.message);
+      ErrorLogger.warn(`Firestore read failed for "${collection}"`, { module: 'DBAdapter', fn: 'readCollectionFromFirestore' });
       return null;
     }
   }
@@ -211,7 +211,7 @@ const DBAdapter = (function () {
       await _db.collection(collection).doc(id).set(data, { merge: true });
       return true;
     } catch (e) {
-      console.warn(`[DBAdapter] Firestore write failed for "${collection}/${id}":`, e.message);
+      ErrorLogger.warn(`Firestore write failed for "${collection}/${id}"`, { module: 'DBAdapter', fn: 'writeToFirestore' });
       return false;
     }
   }
@@ -240,7 +240,7 @@ const DBAdapter = (function () {
         await batch.commit();
         written += chunk.length;
       } catch (e) {
-        console.warn(`[DBAdapter] Firestore batch write failed:`, e.message);
+        ErrorLogger.warn('Firestore batch write failed', { module: 'DBAdapter', fn: 'seedCollectionToFirestore' });
         break;
       }
     }

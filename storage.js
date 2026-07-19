@@ -63,7 +63,7 @@ const storage = {
 
       return result;
     } catch (e) {
-      console.error('Storage load error:', e);
+      ErrorLogger.error('Storage load error', { module: 'storage', fn: 'loadAll', stack: e.stack });
       return { orders: [], completedOrders: [], trashOrders: [], nextRefSeq: 1 };
     }
   },
@@ -141,7 +141,7 @@ function _saveImmediate(data) {
     }
     return true;
   } catch (e) {
-    console.error('Storage save error:', e);
+    ErrorLogger.error('Storage save error', { module: 'storage', fn: '_saveImmediate', stack: e.stack });
     return false;
   }
 }

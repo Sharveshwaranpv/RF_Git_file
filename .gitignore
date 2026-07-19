@@ -6,3 +6,11 @@ node_modules/
 
 # macOS
 .DS_Store
+
+# Local configuration
+config.js
+
+# Environment files
+.env
+.env.*
+!.env.example

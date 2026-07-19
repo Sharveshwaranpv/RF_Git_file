@@ -323,7 +323,7 @@ const ProductService = (function () {
       try {
         dbToUse = JSON.parse(rawDb);
       } catch (e) {
-        console.error('Failed to parse saved product database', e);
+        ErrorLogger.error('Failed to parse saved product database', { module: 'ProductService', fn: '_ensureCache', stack: e.stack });
       }
     }
     if (!dbToUse && typeof PRODUCT_DATABASE !== 'undefined' && Array.isArray(PRODUCT_DATABASE)) {
@@ -395,7 +395,7 @@ const ProductService = (function () {
 
       return true;
     } catch (e) {
-      console.warn('[ProductService] Firestore load failed:', e.message);
+      ErrorLogger.warn('Firestore load failed: ' + e.message, { module: 'ProductService', fn: 'loadProductsFromFirestore' });
       return false;
     }
   }

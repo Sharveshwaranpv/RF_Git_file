@@ -2336,6 +2336,29 @@ function renderInventoryTable() {
     ? `Showing ${startIndex + 1} to ${endIndex} of ${totalFiltered} product${totalFiltered > 1 ? 's' : ''}`
     : `Showing 0 to 0 of 0 products`;
 
+  // Update filter info
+  const filterInfoEl = document.getElementById('pmFilterInfo');
+  if (filterInfoEl) {
+    const activeFilters = [];
+    if (pmDashboardFilter === 'lowStock') activeFilters.push('Low Stock');
+    else if (pmDashboardFilter === 'outOfStock') activeFilters.push('Out of Stock');
+    if (searchVal) activeFilters.push(`Search: "${searchInput.value.trim()}"`);
+    if (catVal) activeFilters.push(`Category: ${catFilter.options[catFilter.selectedIndex].text}`);
+    if (brandVal) activeFilters.push(`Brand: ${brandFilter.options[brandFilter.selectedIndex].text}`);
+    if (locVal) activeFilters.push(`Location: ${locFilter.options[locFilter.selectedIndex].text}`);
+    if (statusVal) activeFilters.push(`Status: ${statusFilter.options[statusFilter.selectedIndex].text}`);
+
+    if (activeFilters.length > 0 && totalFiltered < totalProducts) {
+      filterInfoEl.style.display = 'block';
+      filterInfoEl.textContent = `Filtered from ${totalProducts} total products`;
+      filterInfoEl.title = 'Active Filters: ' + activeFilters.join(', ');
+    } else {
+      filterInfoEl.style.display = 'none';
+      filterInfoEl.textContent = '';
+      filterInfoEl.title = '';
+    }
+  }
+
   const paginationControls = document.getElementById('pmPaginationControls');
   if (paginationControls) {
     paginationControls.style.display = totalPages > 1 ? 'flex' : 'none';
