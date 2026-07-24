@@ -5,13 +5,21 @@
 // ============================================================
 
 const UIRenderer = (function () {
+  let currentActiveViewId = null;
+
   // ── BACK BUTTON HELPER ────────────────────────────────────
 
   function renderBackButton() {
-    return `<button class="global-back-btn" onclick="window._goBack()" title="Go Back">
-      <i class="ti ti-arrow-left" aria-hidden="true"></i>
-      <span>Back</span>
-    </button>`;
+    return '';
+  }
+
+  // ── GLOBAL ACTION BAR ────────────────────────────────────
+
+  function setActionBar(leftHtml, middleHtml) {
+    var leftEl = document.getElementById('globalActionLeft');
+    if (leftEl) leftEl.innerHTML = leftHtml || '';
+    var middleEl = document.getElementById('globalActionMiddle');
+    if (middleEl) middleEl.innerHTML = middleHtml || '';
   }
 
   // ── TOAST ─────────────────────────────────────────────────
@@ -35,24 +43,95 @@ const UIRenderer = (function () {
     orderDetailView:   'navOrders',
     searchView:        'navOrders',
     historyView:       'navHistory',
+    importCenterView:  'navImportCenter',
+    productDetailsView: 'sidebarInventory',
+    purchasesDashboardView: 'sidebarPurchases',
+    purchaseOrderDetailsView: 'sidebarPurchases',
+    supplierDashboardView: 'sidebarSuppliers',
   };
 
   function showView(viewName) {
-    const views = ['productSearchView', 'ordersListView', 'orderDetailView', 'searchView', 'historyView', 'inventoryView'];
+    const views = ['productSearchView', 'ordersListView', 'orderDetailView', 'searchView', 'historyView', 'inventoryView', 'importCenterView', 'productDetailsView', 'purchasesDashboardView', 'purchaseOrderDetailsView', 'supplierDashboardView'];
+    
+    const prevViewId = currentActiveViewId;
+    currentActiveViewId = viewName;
+    
+    // Clear any animation classes and check visibility
     views.forEach(v => {
       const el = document.getElementById(v);
-      if (el) el.style.display = 'none';
+      if (el) {
+        el.classList.remove('fade-out', 'fade-in');
+        if (el._outCleanup) {
+          el._outCleanup();
+          el._outCleanup = null;
+        }
+        if (el._inCleanup) {
+          el._inCleanup();
+          el._inCleanup = null;
+        }
+        if (v !== viewName && v !== prevViewId) {
+          el.style.display = 'none';
+        }
+      }
     });
-    const target = document.getElementById(viewName);
-    if (target) target.style.display = 'block';
 
-    // Update nav active state — header layout never shifts
+    const prevEl = prevViewId ? document.getElementById(prevViewId) : null;
+    const nextEl = document.getElementById(viewName);
+
+    if (prevEl && prevEl !== nextEl && prevEl.style.display !== 'none') {
+      prevEl.classList.add('fade-out');
+      
+      const onOutEnd = function() {
+        prevEl.style.display = 'none';
+        prevEl.classList.remove('fade-out');
+        prevEl.removeEventListener('animationend', onOutEnd);
+        prevEl._outCleanup = null;
+      };
+      prevEl.addEventListener('animationend', onOutEnd);
+      prevEl._outCleanup = onOutEnd;
+    }
+
+    if (nextEl) {
+      nextEl.style.display = 'block';
+      nextEl.classList.add('fade-in');
+      
+      const onInEnd = function() {
+        nextEl.classList.remove('fade-in');
+        nextEl.removeEventListener('animationend', onInEnd);
+        nextEl._inCleanup = null;
+      };
+      nextEl.addEventListener('animationend', onInEnd);
+      nextEl._inCleanup = onInEnd;
+    }
+
+    // Update nav active state
     const navIds = ['navOrders', 'navHistory'];
     const activeId = NAV_ACTIVE_MAP[viewName] || null;
     navIds.forEach(id => {
       const btn = document.getElementById(id);
       if (btn) btn.classList.toggle('active', id === activeId);
     });
+
+    // Populate global action bar (static pages only; dynamic pages set their own)
+    if (viewName === 'productSearchView') {
+      setActionBar('', '');
+    } else if (viewName === 'ordersListView') {
+      setActionBar(
+        '<span class="page-title">Customer Orders</span>' +
+        '<span class="page-subtitle" id="ordersCount">Loading...</span>',
+        '<button class="btn-header primary" onclick="openNewOrder()"><i class="ti ti-plus" aria-hidden="true"></i> <span>New Order</span></button>'
+      );
+    } else if (viewName === 'inventoryView') {
+      setActionBar(
+        '<span class="page-title">Product Management</span>',
+        '<button class="btn-primary" onclick="window._pmOpenAddModal()" style="padding:0 12px; font-size:12px; height:32px;"><i class="ti ti-plus" aria-hidden="true"></i> Add Product</button>' +
+        '<button class="btn-secondary" disabled style="padding:0 12px; font-size:12px; height:32px; opacity:0.5; cursor:not-allowed;">Import</button>' +
+        '<button class="btn-secondary" disabled style="padding:0 12px; font-size:12px; height:32px; opacity:0.5; cursor:not-allowed;">Export</button>' +
+        '<button class="btn-secondary" onclick="window._pmRefresh()" style="padding:0 10px; font-size:12px; height:32px;" title="Refresh list"><i class="ti ti-refresh" aria-hidden="true"></i></button>'
+      );
+    } else if (viewName === 'importCenterView') {
+      setActionBar('');
+    }
   }
 
   // ── CATEGORY PILLS ────────────────────────────────────────
@@ -483,24 +562,6 @@ const UIRenderer = (function () {
     }
 
     container.innerHTML = `
-      <div class="page-header">
-        <div class="page-header-left">
-          <i class="ti ti-file-invoice" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
-          <span class="page-title">${displayName}</span>
-          <i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(${order.id})" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name"></i>
-          <span class="page-subtitle" style="font-family:var(--mono)">Ref: ${order.ref}</span>
-        </div>
-        <div class="page-header-center"></div>
-        <div class="page-header-right">
-          <button class="btn-header primary" onclick="window._openNewOrderFromDetail()" style="padding:5px 12px;font-size:12px">
-            <i class="ti ti-plus" aria-hidden="true"></i> New Order
-          </button>
-          <button class="btn-ghost" onclick="window._deleteOrder(${order.id})" style="margin-left:0">
-            <i class="ti ti-trash" aria-hidden="true"></i> Delete
-          </button>
-          ${renderBackButton()}
-        </div>
-      </div>
       <div class="pick-panel pick-compact">
         ${infoHtml}
         <div style="margin-top:16px;border-top:1px solid var(--border);padding-top:12px">
@@ -522,6 +583,16 @@ const UIRenderer = (function () {
         </div>
       </div>`;
 
+    // Populate global action bar
+    setActionBar(
+      '<i class="ti ti-file-invoice" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>' +
+      '<span class="page-title">' + displayName + '</span>' +
+      '<i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(' + order.id + ')" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name"></i>' +
+      '<span class="page-subtitle" style="font-family:var(--mono)">Ref: ' + order.ref + '</span>',
+      '<button class="btn-header primary" onclick="window._openNewOrderFromDetail()" style="padding:5px 12px;font-size:12px"><i class="ti ti-plus" aria-hidden="true"></i> New Order</button>' +
+      '<button class="btn-ghost" onclick="window._deleteOrder(' + order.id + ')"><i class="ti ti-trash" aria-hidden="true"></i> Delete</button>'
+    );
+
     const tableEl = container.querySelector('.pick-table');
     if (tableEl && window.makeTableResizable) {
       window.makeTableResizable(tableEl);
@@ -538,21 +609,6 @@ const UIRenderer = (function () {
     const displayName = order.customerName || 'Walk-in';
 
     container.innerHTML = `
-      <div class="page-header">
-        <div class="page-header-left">
-          <i class="ti ti-search" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
-          <span class="page-title">Add Products — ${displayName}</span>
-          <i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(${order.id})" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name"></i>
-          <span class="page-subtitle" style="font-family:var(--mono)">Ref: ${order.ref}</span>
-        </div>
-        <div class="page-header-center"></div>
-        <div class="page-header-right">
-          <button class="btn-ghost" onclick="window._closeSearch()" style="margin-left:0">
-            <i class="ti ti-x" aria-hidden="true"></i> Close Search
-          </button>
-          ${renderBackButton()}
-        </div>
-      </div>
       <div class="pick-panel pick-compact">
         <div class="search-wrap" style="margin-bottom:12px">
           <i class="ti ti-search search-icon" aria-hidden="true"></i>
@@ -568,6 +624,15 @@ const UIRenderer = (function () {
         <div class="cats" id="catPills"></div>
         <div class="results" id="searchResults" style="margin-top:12px"></div>
       </div>`;
+
+    // Populate global action bar
+    setActionBar(
+      '<i class="ti ti-search" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>' +
+      '<span class="page-title">Add Products \u2014 ' + displayName + '</span>' +
+      '<i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(' + order.id + ')" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name"></i>' +
+      '<span class="page-subtitle" style="font-family:var(--mono)">Ref: ' + order.ref + '</span>',
+      '<button class="btn-ghost" onclick="window._closeSearch()"><i class="ti ti-x" aria-hidden="true"></i> Close Search</button>'
+    );
     updateBackButtonVisibility();
   }
 
@@ -656,16 +721,6 @@ const UIRenderer = (function () {
     }
 
     container.innerHTML = `
-      <div class="page-header">
-        <div class="page-header-left">
-          <i class="ti ti-history" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>
-          <span class="page-title">History</span>
-        </div>
-        <div class="page-header-center"></div>
-        <div class="page-header-right">
-          ${renderBackButton()}
-        </div>
-      </div>
       <div class="pick-panel pick-compact">
 
         <!-- Sub-tabs: Completed / Trash -->
@@ -727,6 +782,13 @@ const UIRenderer = (function () {
 
       // If trash tab is active, render it immediately
       if (tab === 'trash') window._renderTrashPanel();
+
+      // Populate global action bar
+      setActionBar(
+        '<i class="ti ti-history" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>' +
+        '<span class="page-title">History</span>',
+        ''
+      );
       updateBackButtonVisibility();
     }, 0);
   }
@@ -912,14 +974,22 @@ const UIRenderer = (function () {
     }
 
     const modal = document.getElementById('modalWrap');
-    modal.style.display = 'flex';
-    setTimeout(() => modal.classList.add('open'), 10);
+    if (window._animateOpenModal) {
+      window._animateOpenModal(modal);
+    } else {
+      modal.style.display = 'flex';
+      modal.classList.add('open');
+    }
   }
 
   function closeModal() {
     const modal = document.getElementById('modalWrap');
-    modal.classList.remove('open');
-    setTimeout(() => { modal.style.display = 'none'; }, 200);
+    if (window._animateCloseModal) {
+      window._animateCloseModal(modal);
+    } else {
+      modal.classList.remove('open');
+      modal.style.display = 'none';
+    }
   }
 
   function setModalQty(val) {
@@ -943,8 +1013,12 @@ const UIRenderer = (function () {
     if (!modal) return;
     const form = document.getElementById('newOrderForm');
     if (form) form.reset();
-    modal.style.display = 'flex';
-    setTimeout(() => modal.classList.add('open'), 10);
+    if (window._animateOpenModal) {
+      window._animateOpenModal(modal);
+    } else {
+      modal.style.display = 'flex';
+      modal.classList.add('open');
+    }
     const firstInput = modal.querySelector('input');
     if (firstInput) firstInput.focus();
   }
@@ -952,8 +1026,12 @@ const UIRenderer = (function () {
   function closeNewOrderModal() {
     const modal = document.getElementById('newOrderModal');
     if (!modal) return;
-    modal.classList.remove('open');
-    setTimeout(() => { modal.style.display = 'none'; }, 200);
+    if (window._animateCloseModal) {
+      window._animateCloseModal(modal);
+    } else {
+      modal.classList.remove('open');
+      modal.style.display = 'none';
+    }
   }
 
   // ── PICKING LIST PANEL ────────────────────────────────────
@@ -1037,5 +1115,6 @@ const UIRenderer = (function () {
     closeNewOrderModal,
     renderPickingList,
     hidePickingList,
+    setActionBar,
   };
 })();

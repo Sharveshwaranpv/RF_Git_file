@@ -883,7 +883,35 @@ const ProductService = (function () {
 
   function createProduct(productData) {
     _ensureCache();
-    
+
+    // ── Authorization ──
+    if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
+      ErrorLogger.warn('Unauthorized product creation attempt', { module: 'ProductService', fn: 'createProduct' });
+      return null;
+    }
+
+    // ── Sanitization ──
+    if (typeof SanitizationService !== 'undefined') {
+      productData = Object.assign({}, productData);
+      if (productData.name) productData.name = SanitizationService.sanitizeProductName(productData.name);
+      if (productData.brand) productData.brand = SanitizationService.sanitizePersonName(productData.brand);
+      if (productData.cat) productData.cat = SanitizationService.sanitizeCategory(productData.cat);
+      if (productData.sub) productData.sub = SanitizationService.sanitizeCategory(productData.sub);
+      if (productData.rack) productData.rack = SanitizationService.sanitizeRack(productData.rack);
+      if (productData.description) productData.description = SanitizationService.sanitizeDescription(productData.description);
+      if (productData.supplier) productData.supplier = SanitizationService.sanitizePersonName(productData.supplier);
+      if (productData.barcode) productData.barcode = SanitizationService.sanitizeId(productData.barcode);
+    }
+
+    // ── Validation ──
+    if (typeof ValidationService !== 'undefined') {
+      var validation = ValidationService.validateProduct(productData);
+      if (!validation.valid) {
+        ErrorLogger.warn('Product validation failed', { module: 'ProductService', fn: 'createProduct', errors: validation.errors });
+        return null;
+      }
+    }
+
     let maxId = 0;
     for (const key of _productCache.keys()) {
       const numId = parseInt(key.replace('prod_', ''), 10);
@@ -965,6 +993,20 @@ const ProductService = (function () {
       DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, prodId, product);
     }
 
+    // ── Audit Logging ──
+    if (typeof AuditService !== 'undefined') {
+      var user = (typeof AuthService !== 'undefined' && AuthService.getCurrentUser()) || null;
+      AuditService.log(
+        Schema.AUDIT_ACTIONS.PRODUCT_CREATED,
+        'product',
+        prodId,
+        null,
+        { name: product.name, category: product._cat, sellingPrice: product.sellingPrice },
+        { productName: product.name, category: product._cat },
+        user ? user.uid : null
+      );
+    }
+
     return product;
   }
 
@@ -972,6 +1014,47 @@ const ProductService = (function () {
     _ensureCache();
     const product = getProduct(productId);
     if (!product) return null;
+
+    // ── Authorization ──
+    if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
+      ErrorLogger.warn('Unauthorized product update attempt', { module: 'ProductService', fn: 'updateProduct', productId: productId });
+      return null;
+    }
+
+    // ── Snapshot before (for audit) ──
+    var beforeSnapshot = {
+      name: product.name,
+      category: product._cat,
+      sellingPrice: product.sellingPrice,
+      purchasePrice: product.purchasePrice,
+      rack: product.rack,
+      row: product.row,
+      col: product.col,
+      isActive: product.isActive
+    };
+
+    // ── Sanitization ──
+    if (typeof SanitizationService !== 'undefined') {
+      productData = Object.assign({}, productData);
+      if (productData.name) productData.name = SanitizationService.sanitizeProductName(productData.name);
+      if (productData.brand) productData.brand = SanitizationService.sanitizePersonName(productData.brand);
+      if (productData.cat) productData.cat = SanitizationService.sanitizeCategory(productData.cat);
+      if (productData.sub) productData.sub = SanitizationService.sanitizeCategory(productData.sub);
+      if (productData.rack) productData.rack = SanitizationService.sanitizeRack(productData.rack);
+      if (productData.description) productData.description = SanitizationService.sanitizeDescription(productData.description);
+      if (productData.supplier) productData.supplier = SanitizationService.sanitizePersonName(productData.supplier);
+      if (productData.barcode) productData.barcode = SanitizationService.sanitizeId(productData.barcode);
+    }
+
+    // ── Validation (merge incoming data with existing for full check) ──
+    if (typeof ValidationService !== 'undefined') {
+      var mergedForValidation = Object.assign({}, product, productData);
+      var validation = ValidationService.validateProduct(mergedForValidation);
+      if (!validation.valid) {
+        ErrorLogger.warn('Product validation failed on update', { module: 'ProductService', fn: 'updateProduct', productId: productId, errors: validation.errors });
+        return null;
+      }
+    }
 
     const numId = typeof product.id === 'string' && product.id.startsWith('prod_') ? parseInt(product.id.substring(5), 10) : product.id;
 
@@ -1035,6 +1118,30 @@ const ProductService = (function () {
       DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, productId, updated);
     }
 
+    // ── Audit Logging ──
+    if (typeof AuditService !== 'undefined') {
+      var afterSnapshot = {
+        name: updated.name,
+        category: updated._cat,
+        sellingPrice: updated.sellingPrice,
+        purchasePrice: updated.purchasePrice,
+        rack: updated.rack,
+        row: updated.row,
+        col: updated.col,
+        isActive: updated.isActive
+      };
+      var user = (typeof AuthService !== 'undefined' && AuthService.getCurrentUser()) || null;
+      AuditService.log(
+        Schema.AUDIT_ACTIONS.PRODUCT_UPDATED,
+        'product',
+        productId,
+        beforeSnapshot,
+        afterSnapshot,
+        { productName: updated.name },
+        user ? user.uid : null
+      );
+    }
+
     return updated;
   }
 
@@ -1043,27 +1150,75 @@ const ProductService = (function () {
     const product = getProduct(productId);
     if (!product) return false;
 
-    const referenced = _isProductReferencedInCompletedOrders(productId);
+    // ── Authorization ──
+    if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
+      ErrorLogger.warn('Unauthorized product delete attempt', { module: 'ProductService', fn: 'deleteProduct', productId: productId });
+      return false;
+    }
 
-    if (referenced) {
-      product.isDeleted = true;
-      product.isActive = false;
-      product.updatedAt = new Date();
-      saveProductsToDB();
+    // ── Always soft-delete (preserve historical order references) ──
+    product.isDeleted = true;
+    product.isActive = false;
+    product.updatedAt = new Date();
+    saveProductsToDB();
 
-      if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
-        DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, productId, product);
-      }
-    } else {
-      _productCache.delete(productId);
-      saveProductsToDB();
+    if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
+      DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, productId, product);
+    }
 
-      if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
-        DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, productId, { isDeleted: true, isActive: false });
-      }
+    // ── Audit Logging ──
+    if (typeof AuditService !== 'undefined') {
+      var user = (typeof AuthService !== 'undefined' && AuthService.getCurrentUser()) || null;
+      AuditService.log(
+        Schema.AUDIT_ACTIONS.PRODUCT_DELETED,
+        'product',
+        productId,
+        { name: product.name, category: product._cat, sellingPrice: product.sellingPrice },
+        null,
+        { productName: product.name, referencedInOrders: _isProductReferencedInCompletedOrders(productId) },
+        user ? user.uid : null
+      );
     }
 
     return true;
+  }
+
+  function restoreProduct(productId) {
+    _ensureCache();
+    const product = _productCache.get(productId);
+    if (!product || !product.isDeleted) return null;
+
+    // ── Authorization ──
+    if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
+      ErrorLogger.warn('Unauthorized product restore attempt', { module: 'ProductService', fn: 'restoreProduct', productId: productId });
+      return null;
+    }
+
+    // ── Restore ──
+    product.isDeleted = false;
+    product.isActive = true;
+    product.updatedAt = new Date();
+    saveProductsToDB();
+
+    if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
+      DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, productId, product);
+    }
+
+    // ── Audit Logging ──
+    if (typeof AuditService !== 'undefined') {
+      var user = (typeof AuthService !== 'undefined' && AuthService.getCurrentUser()) || null;
+      AuditService.log(
+        Schema.AUDIT_ACTIONS.PRODUCT_RESTORED,
+        'product',
+        productId,
+        { isDeleted: true, isActive: false },
+        { name: product.name, category: product._cat, sellingPrice: product.sellingPrice },
+        { productName: product.name },
+        user ? user.uid : null
+      );
+    }
+
+    return product;
   }
 
   function _isProductReferencedInCompletedOrders(productId) {
@@ -1123,6 +1278,7 @@ const ProductService = (function () {
     createProduct,
     updateProduct,
     deleteProduct,
+    restoreProduct,
     saveProductsToDB,
     getAllProducts,
     searchProducts,

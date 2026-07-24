@@ -227,10 +227,11 @@
     .main-content {
       flex: 1;
       margin-left: var(--sidebar-w);
-      padding: 1rem 1.5rem 4rem;
+      padding: calc(48px + 1rem) 1.5rem 4rem;
       max-width: calc(100% - var(--sidebar-w));
       min-width: 0;
       transition: margin-right 0.3s ease, max-width 0.3s ease;
+      position: relative;
     }
     .main-content.has-workspace {
       margin-right: var(--workspace-w);
@@ -256,6 +257,13 @@
       padding: 0;
       margin-bottom: 12px;
       flex-shrink: 0;
+      box-sizing: border-box;
+    }
+
+    @media (min-width: 769px) {
+      .page-header {
+        height: 48px;
+      }
     }
 
     .page-header-left {
@@ -275,6 +283,7 @@
       align-items: center;
       gap: 8px;
       flex-shrink: 0;
+      flex-wrap: nowrap;
     }
 
     .page-title {
@@ -295,31 +304,194 @@
       min-height: 0;
     }
 
-    /* Back Button in Header */
-    .global-back-btn {
+    /* Back & Front Navigation Buttons */
+    .global-back-btn, .global-front-btn {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 6px 12px;
-      background: none;
-      color: var(--text-2);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      font-size: 13px;
+      justify-content: center;
+      gap: 6px;
+      padding: 0 12px;
+      height: 32px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border-md);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
       font-weight: 500;
+      font-family: var(--sans);
       cursor: pointer;
       transition: all .15s ease;
       flex-shrink: 0;
     }
 
-    .global-back-btn:hover:not(:disabled) {
-      background: var(--bg-hover);
-      color: var(--text);
+    .global-back-btn:hover:not(:disabled), .global-front-btn:hover:not(:disabled) {
+      background: var(--bg);
     }
 
-    .global-back-btn:disabled {
+    .global-back-btn:disabled, .global-front-btn:disabled {
       opacity: 0.35;
       cursor: not-allowed;
+    }
+
+    /* ── Global Top Action Bar ─────────────────────────── */
+    .global-action-bar {
+      position: fixed;
+      top: 0;
+      left: var(--sidebar-w);
+      right: 0;
+      height: 48px;
+      z-index: 70;
+      display: flex;
+      align-items: center;
+      padding: 0 1.5rem;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      box-sizing: border-box;
+    }
+
+    .global-action-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex-shrink: 0;
+    }
+
+    .global-action-left .page-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .global-action-left .page-subtitle {
+      font-size: 12px;
+      color: var(--text-3);
+      white-space: nowrap;
+    }
+
+    .global-action-middle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      flex-wrap: nowrap;
+    }
+
+    .global-action-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      margin-left: 12px; /* Fixed spacing between page actions and Back button */
+    }
+
+    @media (max-width: 768px) {
+      .global-action-bar {
+        left: 0;
+        padding: 0 1rem;
+      }
+    }
+
+    /* Global Breadcrumbs Styling */
+    .global-breadcrumbs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-3);
+      margin-bottom: 8px;
+      user-select: none;
+    }
+    .breadcrumb-item {
+      font-weight: 500;
+    }
+    .breadcrumb-item.active {
+      color: var(--text-2);
+    }
+    .breadcrumb-separator {
+      color: var(--border-md);
+      font-size: 10px;
+    }
+
+    /* Page Navigation Animation System (Phase 1) */
+    #productSearchView, #ordersListView, #orderDetailView, #searchView, #historyView, #inventoryView, #importCenterView {
+      will-change: transform, opacity;
+    }
+
+    .fade-out {
+      position: absolute !important;
+      top: calc(48px + 1rem + 24px); /* Align below top actions and breadcrumbs */
+      left: 1.5rem;
+      width: calc(100% - 3rem);
+      pointer-events: none;
+      z-index: 1;
+      animation: pageFadeOut 160ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    }
+
+    .fade-in {
+      animation: pageFadeIn 160ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    }
+
+    @keyframes pageFadeOut {
+      from {
+        opacity: 1;
+        transform: translateX(0);
+      }
+      to {
+        opacity: 0;
+        transform: translateX(15px);
+      }
+    }
+
+    @keyframes pageFadeIn {
+      from {
+        opacity: 0;
+        transform: translateX(-15px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
+
+    /* Sheet Selector Styles */
+    .sheet-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      font-size: 13px;
+      color: var(--text-2);
+    }
+    .sheet-item:hover {
+      background: var(--bg);
+      border-color: var(--border-md);
+      color: var(--text);
+    }
+    .sheet-item.selected {
+      background: #eff6ff;
+      border-color: var(--blue);
+      color: var(--blue);
+      font-weight: 600;
+    }
+
+    /* Command Palette Styling */
+    .command-palette-item {
+      transition: all 0.1s ease;
+    }
+    .command-palette-item:hover {
+      background: var(--bg-hover) !important;
+      color: var(--text) !important;
+    }
+    .command-palette-item.selected {
+      background: var(--blue-light, #eff6ff) !important;
+      color: var(--blue, #2563eb) !important;
     }
 
     /* Mobile sidebar toggle */
@@ -482,23 +654,32 @@
     /* ── MODAL ────────────────────────────────────────── */
     .modal-overlay {
       position: fixed; inset: 0;
-      background: rgba(0,0,0,.45);
+      background: rgba(0,0,0,.35);
       display: flex; align-items: center; justify-content: center;
       z-index: 100; padding: 1rem;
-      opacity: 0; transition: opacity .2s;
+      opacity: 0; pointer-events: none;
+      transition: opacity 160ms cubic-bezier(0.4, 0, 0.2, 1);
     }
-    .modal-overlay.open { opacity: 1; }
-    .modal {
+    .modal-overlay.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .modal, .modal-overlay .modal-content {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 1.5rem;
       max-width: 400px; width: 100%;
       box-shadow: 0 20px 60px rgba(0,0,0,.25);
-      transform: translateY(10px); transition: transform .2s;
+      transform: scale(0.98); opacity: 0;
+      transition: transform 160ms cubic-bezier(0.4, 0, 0.2, 1), opacity 160ms cubic-bezier(0.4, 0, 0.2, 1);
       overflow: hidden;
+      will-change: transform, opacity;
     }
-    .modal-overlay.open .modal { transform: translateY(0); }
+    .modal-overlay.open .modal, .modal-overlay.open .modal-content {
+      transform: scale(1);
+      opacity: 1;
+    }
 
     .modal-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 16px; }
     .modal-title { font-size: 16px; font-weight: 600; }
@@ -984,11 +1165,16 @@
       .main-content {
         margin-left: 0;
         max-width: 100%;
-        padding: .75rem;
+        padding: calc(48px + .75rem) .75rem;
       }
       .mobile-header { display: flex; }
       .sidebar-toggle { display: flex; }
       .sidebar-backdrop.open { display: block; }
+      .fade-out {
+        top: calc(48px + .75rem + 24px);
+        left: .75rem;
+        width: calc(100% - 1.5rem);
+      }
     }
 
     /* ── CONTAINER QUERIES (respond to panel width, not viewport) ─── */
@@ -1459,6 +1645,50 @@
       color: var(--text);
       font-family: var(--sans);
     }
+
+    /* ── IMPORT CENTER CARDS ─────────────────────────── */
+    .import-card {
+      background: var(--surface);
+      border: 1px solid var(--border-md);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .import-card:hover:not(.import-card-disabled) {
+      border-color: var(--blue);
+      box-shadow: 0 0 0 1px var(--blue);
+    }
+    .import-card-disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* ── IMPORT UPLOAD ZONE ──────────────────────────── */
+    .import-upload-zone {
+      border: 2px dashed var(--border-md);
+      border-radius: var(--radius-sm);
+      padding: 48px 24px;
+      text-align: center;
+      background: var(--bg);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .import-upload-zone:hover {
+      border-color: var(--blue);
+      background: var(--blue-lt);
+    }
+    .import-upload-zone.drag-active {
+      border-color: var(--blue);
+      background: var(--blue-lt);
+      border-style: solid;
+    }
+    @keyframes spin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .spin-anim {
+      animation: spin 1s linear infinite;
+    }
   </style>
 </head>
 <body>
@@ -1509,22 +1739,30 @@
     <div class="sidebar-section">
       <div class="sidebar-section-title">Categories</div>
       <div id="sidebarCategories"></div>
+      <button class="sidebar-item" id="sidebarManageCategories" onclick="window._openCategoryManager()" style="display:none; margin-top:4px;">
+        <i class="ti ti-settings" aria-hidden="true"></i>
+        Manage Categories
+      </button>
     </div>
 
     <div class="sidebar-divider"></div>
 
-    <!-- Future Modules Section (placeholders) -->
+    <!-- Modules Section -->
     <div class="sidebar-section">
       <div class="sidebar-section-title">Modules</div>
       <button class="sidebar-item" id="sidebarInventory" onclick="window._showInventoryView()">
         <i class="ti ti-box" aria-hidden="true"></i>
         Inventory
       </button>
-      <button class="sidebar-item future" disabled title="Coming soon">
+      <button class="sidebar-item" id="sidebarImportCenter" onclick="window._showImportCenter()">
+        <i class="ti ti-upload" aria-hidden="true"></i>
+        Import Center
+      </button>
+      <button class="sidebar-item" id="sidebarPurchases" onclick="window._showPurchasesDashboard()">
         <i class="ti ti-shopping-cart" aria-hidden="true"></i>
         Purchases
       </button>
-      <button class="sidebar-item future" disabled title="Coming soon">
+      <button class="sidebar-item" id="sidebarSuppliers" onclick="window._showSupplierDashboard()">
         <i class="ti ti-truck" aria-hidden="true"></i>
         Suppliers
       </button>
@@ -1543,6 +1781,13 @@
       <button class="sidebar-item future" disabled title="Coming soon">
         <i class="ti ti-settings" aria-hidden="true"></i>
         Settings
+      </button>
+    </div>
+    <div style="padding:12px 16px; border-top:1px solid var(--border-light); margin-top:auto;">
+      <div id="authUserInfo" style="font-size:11px; color:var(--text-3); margin-bottom:6px; display:none;"></div>
+      <button class="sidebar-item" onclick="window._authLogout()" style="color:var(--danger); width:100%;">
+        <i class="ti ti-logout" aria-hidden="true"></i>
+        Sign Out
       </button>
     </div>
   </div>
@@ -1612,9 +1857,60 @@
 </div>
 
 <!-- ═══════════════════════════════════════════════════
+     LOGIN SCREEN (shown when not authenticated)
+     ═══════════════════════════════════════════════════ -->
+<div id="authLoginScreen" style="display:none; position:fixed; inset:0; z-index:9999; background:var(--bg); align-items:center; justify-content:center;">
+  <div style="background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:2rem; width:100%; max-width:380px; box-shadow:0 4px 24px rgba(0,0,0,.08);">
+    <div style="text-align:center; margin-bottom:1.5rem;">
+      <div style="width:48px; height:48px; border-radius:12px; background:var(--blue); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:24px; margin-bottom:12px;">
+        <i class="ti ti-building-store" aria-hidden="true"></i>
+      </div>
+      <div style="font-size:18px; font-weight:600; color:var(--text);">StorePilot</div>
+      <div style="font-size:13px; color:var(--text-3); margin-top:4px;">Sign in to continue</div>
+    </div>
+    <form id="authLoginForm" onsubmit="event.preventDefault(); window._authLogin();" style="display:flex; flex-direction:column; gap:12px;">
+      <div>
+        <label for="authEmail" style="display:block; font-size:12px; font-weight:500; color:var(--text-2); margin-bottom:4px;">Email</label>
+        <input id="authEmail" type="email" required autocomplete="email" placeholder="you@store.com"
+          style="width:100%; padding:8px 12px; font-size:14px; border:1px solid var(--border-md); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); outline:none; box-sizing:border-box;"
+          onfocus="this.style.borderColor='var(--blue)'" onblur="this.style.borderColor=''" />
+      </div>
+      <div>
+        <label for="authPassword" style="display:block; font-size:12px; font-weight:500; color:var(--text-2); margin-bottom:4px;">Password</label>
+        <input id="authPassword" type="password" required autocomplete="current-password" placeholder="••••••••"
+          style="width:100%; padding:8px 12px; font-size:14px; border:1px solid var(--border-md); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); outline:none; box-sizing:border-box;"
+          onfocus="this.style.borderColor='var(--blue)'" onblur="this.style.borderColor=''" />
+      </div>
+      <div id="authError" style="color:var(--danger); font-size:12px; display:none;"></div>
+      <button type="submit" id="authLoginBtn"
+        style="width:100%; padding:10px; font-size:14px; font-weight:600; border:none; border-radius:var(--radius-sm); background:var(--blue); color:#fff; cursor:pointer; transition:opacity .15s;">
+        Sign In
+      </button>
+    </form>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
      MAIN CONTENT
      ═══════════════════════════════════════════════════ -->
 <div class="main-content">
+  <!-- Global Breadcrumbs -->
+  <div id="globalBreadcrumbs" class="global-breadcrumbs"></div>
+
+  <!-- Global Top Action Bar -->
+  <div id="globalActionBar" class="global-action-bar">
+    <div class="global-action-left" id="globalActionLeft"></div>
+    <div class="global-action-spacer" style="flex: 1;"></div>
+    <div class="global-action-middle" id="globalActionMiddle"></div>
+    <div class="global-action-right">
+      <button class="global-back-btn" onclick="window._goBack()" title="Back">
+        <i class="ti ti-arrow-left" aria-hidden="true"></i> Back
+      </button>
+      <button class="global-front-btn" onclick="window._goForward()" title="Front">
+        Front <i class="ti ti-arrow-right" aria-hidden="true"></i>
+      </button>
+    </div>
+  </div>
 
   <!-- Mobile Header -->
   <div class="mobile-header">
@@ -1628,17 +1924,7 @@
        VIEW 1: PRODUCT SEARCH (DEFAULT LANDING PAGE)
        ═══════════════════════════════════════════════════ -->
   <div id="productSearchView">
-    <div class="page-header">
-      <div class="page-header-left"></div>
-      <div class="page-header-center"></div>
-      <div class="page-header-right">
-        <button class="global-back-btn" onclick="window._goBack()" title="Go Back">
-          <i class="ti ti-arrow-left" aria-hidden="true"></i>
-          <span>Back</span>
-        </button>
-      </div>
-    </div>
-    <div class="search-box" style="display:flex; align-items:center; gap:12px;">
+    <div class="search-box" style="display:flex; align-items:center; gap:12px; margin-bottom:12px;">
       <div class="search-wrap" style="flex:1;">
         <i class="ti ti-search search-icon" aria-hidden="true"></i>
         <input
@@ -1658,25 +1944,6 @@
        VIEW 2: ORDERS LIST
        ═══════════════════════════════════════════════════ -->
   <div id="ordersListView" style="display:none">
-    <div class="page-header">
-      <div class="page-header-left">
-        <div>
-          <div class="page-title">Customer Orders</div>
-          <div class="page-subtitle" id="ordersCount">Loading...</div>
-        </div>
-      </div>
-      <div class="page-header-center"></div>
-      <div class="page-header-right">
-        <button class="btn-header primary" onclick="openNewOrder()">
-          <i class="ti ti-plus" aria-hidden="true"></i>
-          <span>New Order</span>
-        </button>
-        <button class="global-back-btn" onclick="window._goBack()" title="Go Back">
-          <i class="ti ti-arrow-left" aria-hidden="true"></i>
-          <span>Back</span>
-        </button>
-      </div>
-    </div>
     <div id="ordersList"></div>
   </div>
 
@@ -1698,68 +1965,38 @@
   <!-- ═══════════════════════════════════════════════════
        VIEW 6: INVENTORY / DATABASE TABLE
        ═══════════════════════════════════════════════════ -->
-  <div id="inventoryView" style="display:none">
-    <!-- View Header -->
-    <div class="page-header" style="margin-bottom:16px;">
-      <div class="page-header-left">
-        <i class="ti ti-box" aria-hidden="true" style="font-size:18px; color:var(--blue)"></i>
-        <span class="page-title">Product Management</span>
+  <div id="inventoryView" style="display:none; position:relative;">
+
+    <!-- Dashboard Summary Grid -->
+    <div class="dashboard-grid" id="pmDashboardGrid" style="display:grid; grid-template-columns:repeat(6, 1fr); gap:12px; margin-bottom:16px;">
+      <div class="dashboard-card" style="padding:16px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px;">
+        <div class="dashboard-card-title" style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em; margin-bottom:6px;">Total Products</div>
+        <div class="dashboard-card-value" id="pmStatTotal" style="font-size:24px; font-weight:700; color:var(--text);">—</div>
       </div>
-      <div class="page-header-right" style="gap:8px;">
-        <button class="btn-primary" onclick="window._pmOpenAddModal()" style="padding:0 12px; font-size:12px; height:32px;">
-          <i class="ti ti-plus" aria-hidden="true"></i> Add Product
-        </button>
-        <button class="btn-secondary" disabled style="padding:0 12px; font-size:12px; height:32px; opacity:0.5; cursor:not-allowed;">
-          Import
-        </button>
-        <button class="btn-secondary" disabled style="padding:0 12px; font-size:12px; height:32px; opacity:0.5; cursor:not-allowed;">
-          Export
-        </button>
-        <button class="btn-secondary" onclick="window._pmRefresh()" style="padding:0 10px; font-size:12px; height:32px;" title="Refresh list">
-          <i class="ti ti-refresh" aria-hidden="true"></i>
-        </button>
-        <button class="global-back-btn" onclick="window._goBack()" title="Go Back">
-          <i class="ti ti-arrow-left" aria-hidden="true"></i>
-          <span>Back</span>
-        </button>
+      <div class="dashboard-card" style="padding:16px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px;">
+        <div class="dashboard-card-title" style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em; margin-bottom:6px;">Active Products</div>
+        <div class="dashboard-card-value" id="pmStatActive" style="font-size:24px; font-weight:700; color:#10b981;">—</div>
+      </div>
+      <div class="dashboard-card" style="padding:16px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px;">
+        <div class="dashboard-card-title" style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em; margin-bottom:6px;">Inactive Products</div>
+        <div class="dashboard-card-value" id="pmStatInactive" style="font-size:24px; font-weight:700; color:#6b7280;">—</div>
+      </div>
+      <div class="dashboard-card" style="padding:16px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px; cursor:pointer;" onclick="window._pmSetDashboardFilter('lowStock')">
+        <div class="dashboard-card-title" style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em; margin-bottom:6px;">Low Stock</div>
+        <div class="dashboard-card-value" id="pmStatLowStock" style="font-size:24px; font-weight:700; color:#f59e0b;">—</div>
+      </div>
+      <div class="dashboard-card" style="padding:16px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px; cursor:pointer;" onclick="window._pmSetDashboardFilter('outOfStock')">
+        <div class="dashboard-card-title" style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em; margin-bottom:6px;">Out of Stock</div>
+        <div class="dashboard-card-value" id="pmStatOutOfStock" style="font-size:24px; font-weight:700; color:#ef4444;">—</div>
+      </div>
+      <div class="dashboard-card" style="padding:16px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px;">
+        <div class="dashboard-card-title" style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em; margin-bottom:6px;">Recently Updated</div>
+        <div class="dashboard-card-value" id="pmStatRecentlyUpdated" style="font-size:24px; font-weight:700; color:var(--blue);">—</div>
       </div>
     </div>
 
-    <!-- Dashboard Summary Grid -->
-    <div class="dashboard-grid" id="pmDashboardGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; margin-bottom:16px;">
-      <div class="dashboard-card">
-        <div class="dashboard-card-title">Total Products</div>
-        <div class="dashboard-card-value" id="pmStatTotal">—</div>
-      </div>
-      <div class="dashboard-card">
-        <div class="dashboard-card-title">Active / Inactive</div>
-        <div class="dashboard-card-value" id="pmStatStatus" style="font-size:15px; margin-top:2px;">—</div>
-      </div>
-      <div class="dashboard-card" id="pmCardLowStock" onclick="window._pmToggleDashboardFilter('lowStock')" style="cursor:pointer; transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;">
-        <div class="dashboard-card-title">Low Stock</div>
-        <div class="dashboard-card-value" id="pmStatLowStock" style="color:#D97706">—</div>
-      </div>
-      <div class="dashboard-card" id="pmCardOutOfStock" onclick="window._pmToggleDashboardFilter('outOfStock')" style="cursor:pointer; transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;">
-        <div class="dashboard-card-title">Out of Stock</div>
-        <div class="dashboard-card-value" id="pmStatOutOfStock" style="color:#DC2626">—</div>
-      </div>
-      <div class="dashboard-card" style="grid-column: span 2;">
-        <div class="dashboard-card-title">Inventory Value</div>
-        <div class="dashboard-card-value" id="pmStatValue" style="color:var(--blue)">—</div>
-      </div>
-      <div class="dashboard-card">
-        <div class="dashboard-card-title">Categories</div>
-        <div class="dashboard-card-value" id="pmStatCategories">—</div>
-      </div>
-      <div class="dashboard-card">
-        <div class="dashboard-card-title">Brands</div>
-        <div class="dashboard-card-value" id="pmStatBrands">—</div>
-      </div>
-      <div class="dashboard-card">
-        <div class="dashboard-card-title">Number of Racks</div>
-        <div class="dashboard-card-value" id="pmStatLocations">—</div>
-      </div>
-    </div>
+    <!-- Dashboard Popover -->
+    <div id="pmDashboardPopover" style="display:none; position:absolute; z-index:50; background:var(--surface); border:1px solid var(--border-md); border-radius:var(--radius-sm); box-shadow:0 4px 16px rgba(0,0,0,0.12); padding:6px 0; min-width:200px; max-height:280px; overflow-y:auto;"></div>
 
     <!-- Filter & Sort Bar -->
     <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:var(--surface); border:1px solid var(--border-md); border-radius:var(--radius-sm); padding:10px 14px; margin-bottom:12px;">
@@ -1770,16 +2007,8 @@
       <select id="pmFilterCategory" onchange="window._pmApplyFilters()" style="height:32px; padding:0 6px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer;">
         <option value="">All Categories</option>
       </select>
-      <select id="pmFilterBrand" onchange="window._pmApplyFilters()" style="height:32px; padding:0 6px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer;">
-        <option value="">All Brands</option>
-      </select>
       <select id="pmFilterLocation" onchange="window._pmApplyFilters()" style="height:32px; padding:0 6px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer;">
         <option value="">All Locations</option>
-      </select>
-      <select id="pmFilterStatus" onchange="window._pmApplyFilters()" style="height:32px; padding:0 6px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer;">
-        <option value="">All Statuses</option>
-        <option value="active">Active Only</option>
-        <option value="inactive">Inactive Only</option>
       </select>
       <select id="pmSortBy" onchange="window._pmApplyFilters()" style="height:32px; padding:0 6px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer; margin-left:auto;">
         <option value="name">Sort by Name</option>
@@ -1793,42 +2022,28 @@
       </select>
     </div>
 
-    <!-- Bulk Actions Row -->
-    <div id="pmBulkActionsContainer" style="display:none; align-items:center; gap:8px; background:#eff6ff; border:1px solid #bfdbfe; border-radius:6px; padding:8px 12px; margin-bottom:12px; font-size:12px; color:#1e40af;">
-      <span id="pmBulkSelectedCount" style="font-weight:600;">0 products selected</span>
-      <select id="pmBulkActionSelect" onchange="window._pmExecuteBulkAction(this.value)" style="height:28px; padding:0 6px; border-radius:4px; border:1px solid #bfdbfe; background:var(--surface); color:var(--text); font-size:11px; font-weight:500; outline:none; cursor:pointer; margin-left:8px;">
-        <option value="">Choose Bulk Action...</option>
-        <option value="archive">Bulk Archive</option>
-        <option value="activate">Bulk Activate</option>
-        <option value="delete">Bulk Delete</option>
-        <option value="updateCategory">Bulk Update Category</option>
-        <option value="updateBrand">Bulk Update Brand</option>
-        <option value="updateLocation">Bulk Update Location</option>
-      </select>
-      <button class="btn-ghost" onclick="window._pmClearSelection()" style="padding:4px 8px; font-size:11px; height:28px; border:none; color:var(--text-3); background:transparent; cursor:pointer;">Cancel</button>
+    <!-- Dashboard Tabs/Filters -->
+    <div class="dashboard-tabs" style="display:flex; gap:6px; margin-bottom:14px; border-bottom:1px solid var(--border-light); padding-bottom:8px;">
+      <button class="btn-tab active" id="tabFilterAll" onclick="window._pmSetDashboardFilter('all')" style="padding:6px 14px; border-radius:6px; border:none; background:var(--surface-alt, #f1f5f9); font-size:13px; font-weight:600; color:var(--blue); cursor:pointer; transition: all 0.15s ease-in-out; border-bottom: 2px solid var(--blue);">All</button>
+      <button class="btn-tab" id="tabFilterActive" onclick="window._pmSetDashboardFilter('active')" style="padding:6px 14px; border-radius:6px; border:none; background:transparent; font-size:13px; font-weight:600; color:var(--text-3); cursor:pointer; transition: all 0.15s ease-in-out;">Active</button>
+      <button class="btn-tab" id="tabFilterInactive" onclick="window._pmSetDashboardFilter('inactive')" style="padding:6px 14px; border-radius:6px; border:none; background:transparent; font-size:13px; font-weight:600; color:var(--text-3); cursor:pointer; transition: all 0.15s ease-in-out;">Inactive</button>
+      <button class="btn-tab" id="tabFilterLowStock" onclick="window._pmSetDashboardFilter('lowStock')" style="padding:6px 14px; border-radius:6px; border:none; background:transparent; font-size:13px; font-weight:600; color:var(--text-3); cursor:pointer; transition: all 0.15s ease-in-out;">Low Stock</button>
+      <button class="btn-tab" id="tabFilterOutOfStock" onclick="window._pmSetDashboardFilter('outOfStock')" style="padding:6px 14px; border-radius:6px; border:none; background:transparent; font-size:13px; font-weight:600; color:var(--text-3); cursor:pointer; transition: all 0.15s ease-in-out;">Out of Stock</button>
     </div>
 
     <!-- Products Master Table Panel -->
     <div class="pick-panel" style="margin-top:0">
       <div style="overflow-x:auto; border:1px solid var(--border); border-radius:var(--radius-sm); position:relative;">
-        <table class="pick-table" style="table-layout:auto; min-width:1300px; border-collapse:collapse; width:100%;" id="inventoryTable">
+        <table class="pick-table" style="table-layout:auto; min-width:1000px; border-collapse:collapse; width:100%;" id="inventoryTable">
           <thead style="position:sticky; top:0; background:var(--surface); z-index:5;">
             <tr>
-              <th style="width:40px; padding:10px 8px; text-align:center;"><input type="checkbox" id="pmSelectAllCheckbox" onclick="window._pmToggleSelectAll(this.checked)" style="cursor:pointer;" /></th>
-              <th style="width:250px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Product Name</th>
-              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Brand</th>
-              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Category</th>
-              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Subcategory</th>
-              <th style="width:80px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Rack</th>
-              <th style="width:60px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Row</th>
-              <th style="width:60px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Col</th>
-              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Selling Price</th>
-              <th style="width:110px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Cost Price</th>
-              <th style="width:80px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Stock</th>
-              <th style="width:80px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Min Stock</th>
-              <th style="width:90px; padding:10px 8px; border-bottom:2px solid var(--border-md); text-align:center;">Status</th>
-              <th style="width:130px; padding:10px 8px; border-bottom:2px solid var(--border-md);">Last Updated</th>
-              <th style="width:120px; text-align:center; padding:10px 8px; border-bottom:2px solid var(--border-md);">Actions</th>
+              <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Product</th>
+              <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Category</th>
+              <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Current Stock</th>
+              <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Unit</th>
+              <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Minimum Stock</th>
+              <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Status</th>
+              <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Last Updated</th>
             </tr>
           </thead>
           <tbody id="inventoryTableBody">
@@ -1858,30 +2073,491 @@
     </div>
   </div>
 
+  <!-- PRODUCT DETAILS PAGE -->
+  <div id="productDetailsView" style="display:none; position:relative; padding:24px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px; box-shadow:0 4px 6px -1px rgba(0,0,0,0.05);">
+    
+    <!-- Top Bar with Back Button -->
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid var(--border-light); padding-bottom:16px;">
+      <div>
+        <h2 style="font-size:20px; font-weight:700; color:var(--text); margin:0;" id="detailsProductName">Product Details</h2>
+        <span style="font-size:12px; color:var(--text-3);" id="detailsProductBrandSub">Brand Name</span>
+      </div>
+      <button class="btn-secondary" onclick="window._showInventoryView(true)" style="padding:6px 14px; font-size:12px; height:32px; font-weight:500; cursor:pointer;">
+        <i class="ti ti-arrow-left" style="margin-right:4px;"></i> Back to Inventory
+      </button>
+    </div>
+
+    <!-- Main Details Grid -->
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:24px;">
+      
+      <!-- Column 1: Basic & Location -->
+      <div style="display:flex; flex-direction:column; gap:20px;">
+        
+        <!-- Basic Information -->
+        <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg);">
+          <h4 style="font-size:12px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em; margin-top:0; margin-bottom:12px; border-bottom:1px solid var(--border-light); padding-bottom:6px;">Basic Information</h4>
+          <table style="width:100%; font-size:13px; border-collapse:collapse;">
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500; width:120px;">Product Name</td>
+              <td style="color:var(--text); font-weight:600;" id="lblDetailsName">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">SKU / Barcode</td>
+              <td style="color:var(--text); font-family:var(--mono);" id="lblDetailsSku">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Category</td>
+              <td style="color:var(--text);" id="lblDetailsCategory">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Brand</td>
+              <td style="color:var(--text);" id="lblDetailsBrand">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Unit</td>
+              <td style="color:var(--text);" id="lblDetailsUnit">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Status</td>
+              <td><span id="lblDetailsStatus" style="display:inline-block; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:600; text-transform:uppercase;">—</span></td>
+            </tr>
+          </table>
+        </div>
+
+        <!-- Location Information -->
+        <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg);">
+          <h4 style="font-size:12px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em; margin-top:0; margin-bottom:12px; border-bottom:1px solid var(--border-light); padding-bottom:6px;">Location</h4>
+          <table style="width:100%; font-size:13px; border-collapse:collapse;">
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500; width:120px;">Rack</td>
+              <td style="color:var(--text); font-family:var(--mono);" id="lblDetailsRack">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Row</td>
+              <td style="color:var(--text); font-family:var(--mono);" id="lblDetailsRow">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Column</td>
+              <td style="color:var(--text); font-family:var(--mono);" id="lblDetailsCol">—</td>
+            </tr>
+          </table>
+        </div>
+
+      </div>
+
+      <!-- Column 2: Inventory & Pricing & Import -->
+      <div style="display:flex; flex-direction:column; gap:20px;">
+        
+        <!-- Inventory Information -->
+        <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg);">
+          <h4 style="font-size:12px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em; margin-top:0; margin-bottom:12px; border-bottom:1px solid var(--border-light); padding-bottom:6px;">Inventory</h4>
+          <table style="width:100%; font-size:13px; border-collapse:collapse;">
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500; width:120px;">Current Stock</td>
+              <td style="color:var(--text); font-weight:600; font-family:var(--mono);" id="lblDetailsCurrentStock">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Minimum Stock</td>
+              <td style="color:var(--text); font-family:var(--mono);" id="lblDetailsMinStock">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Reserved Stock</td>
+              <td style="color:var(--text-3); font-style:italic;" id="lblDetailsReservedStock">0 (placeholder)</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Available Stock</td>
+              <td style="color:var(--text); font-weight:600; font-family:var(--mono);" id="lblDetailsAvailableStock">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Last Updated</td>
+              <td style="color:var(--text-2);" id="lblDetailsInventoryLastUpdated">—</td>
+            </tr>
+          </table>
+        </div>
+
+        <!-- Pricing Information -->
+        <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg);">
+          <h4 style="font-size:12px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em; margin-top:0; margin-bottom:12px; border-bottom:1px solid var(--border-light); padding-bottom:6px;">Pricing</h4>
+          <table style="width:100%; font-size:13px; border-collapse:collapse;">
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500; width:120px;">Selling Price</td>
+              <td style="color:var(--text); font-weight:600; font-family:var(--mono);" id="lblDetailsSellingPrice">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Default Cost</td>
+              <td style="color:var(--text-2); font-family:var(--mono);" id="lblDetailsCostPrice">—</td>
+            </tr>
+          </table>
+        </div>
+
+        <!-- Import Information -->
+        <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg);">
+          <h4 style="font-size:12px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em; margin-top:0; margin-bottom:12px; border-bottom:1px solid var(--border-light); padding-bottom:6px;">Import Information</h4>
+          <table style="width:100%; font-size:13px; border-collapse:collapse;">
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500; width:120px;">Created Date</td>
+              <td style="color:var(--text-2);" id="lblDetailsCreatedDate">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Last Updated</td>
+              <td style="color:var(--text-2);" id="lblDetailsLastUpdated">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Import Batch</td>
+              <td style="color:var(--text-2); font-family:var(--mono);" id="lblDetailsImportBatch">—</td>
+            </tr>
+          </table>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Inventory Timeline Section -->
+    <div style="margin-top:24px; border-top:1px solid var(--border-light); padding-top:24px;">
+      <h3 style="font-size:16px; font-weight:700; color:var(--text); margin-top:0; margin-bottom:16px;">Inventory Timeline</h3>
+      
+      <div id="detailsTimelineEmptyState" style="display:none; padding:32px; text-align:center; background:var(--bg); border:1px solid var(--border-md); border-radius:8px;">
+        <i class="ti ti-history" style="font-size:28px; color:var(--text-3); display:block; margin-bottom:8px;"></i>
+        <div style="font-size:13px; color:var(--text-2); font-weight:500;">No inventory history is available for this product yet.</div>
+      </div>
+
+      <div id="detailsTimelineTableContainer" style="overflow-x:auto; border:1px solid var(--border-md); border-radius:8px; display:none;">
+        <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13px;">
+          <thead>
+            <tr style="background:var(--surface-alt, #f8fafc); border-bottom:1px solid var(--border-md); height:40px;">
+              <th style="padding:10px 16px; font-weight:600; color:var(--text-2); width:180px;">Date & Time</th>
+              <th style="padding:10px 16px; font-weight:600; color:var(--text-2); width:130px;">Event Type</th>
+              <th style="padding:10px 16px; font-weight:600; color:var(--text-2); text-align:right; width:130px;">Quantity Change</th>
+              <th style="padding:10px 16px; font-weight:600; color:var(--text-2); text-align:right; width:130px;">Resulting Stock</th>
+              <th style="padding:10px 16px; font-weight:600; color:var(--text-2);">Reference</th>
+              <th style="padding:10px 16px; font-weight:600; color:var(--text-2);">Performed By</th>
+            </tr>
+          </thead>
+          <tbody id="detailsTimelineBody">
+            <!-- Timeline rows rendered dynamically -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- PURCHASES DASHBOARD -->
+  <div id="purchasesDashboardView" style="display:none; position:relative; padding:24px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px; box-shadow:0 4px 6px -1px rgba(0,0,0,0.05);">
+    
+    <!-- Top Header -->
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid var(--border-light); padding-bottom:16px;">
+      <div>
+        <h2 style="font-size:20px; font-weight:700; color:var(--text); margin:0;">Purchases Dashboard</h2>
+        <span style="font-size:12px; color:var(--text-3);">Manage supplier purchase orders and tracking</span>
+      </div>
+      <button class="btn-primary" onclick="window._handleNewPurchaseOrder()" style="padding:6px 14px; font-size:12px; height:32px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px;">
+        <i class="ti ti-plus" style="font-size:14px;"></i> New Purchase Order
+      </button>
+    </div>
+
+    <!-- Summary Cards -->
+    <div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:12px; margin-bottom:20px;">
+      <!-- Total Purchase Orders -->
+      <div style="padding:16px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px;">
+        <div style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em; margin-bottom:6px;">Total Orders</div>
+        <div id="purchStatTotal" style="font-size:24px; font-weight:700; color:var(--text);">0</div>
+      </div>
+      <!-- Draft -->
+      <div style="padding:16px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px;">
+        <div style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em; margin-bottom:6px;">Draft</div>
+        <div id="purchStatDraft" style="font-size:24px; font-weight:700; color:var(--text-3);">0</div>
+      </div>
+      <!-- Ordered -->
+      <div style="padding:16px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px;">
+        <div style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em; margin-bottom:6px;">Ordered</div>
+        <div id="purchStatOrdered" style="font-size:24px; font-weight:700; color:var(--blue);">0</div>
+      </div>
+      <!-- Partially Received -->
+      <div style="padding:16px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px;">
+        <div style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em; margin-bottom:6px;">Partially Received</div>
+        <div id="purchStatPartially" style="font-size:24px; font-weight:700; color:var(--orange);">0</div>
+      </div>
+      <!-- Fully Received -->
+      <div style="padding:16px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px;">
+        <div style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em; margin-bottom:6px;">Fully Received</div>
+        <div id="purchStatFully" style="font-size:24px; font-weight:700; color:var(--green);">0</div>
+      </div>
+      <!-- Cancelled -->
+      <div style="padding:16px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px;">
+        <div style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em; margin-bottom:6px;">Cancelled</div>
+        <div id="purchStatCancelled" style="font-size:24px; font-weight:700; color:var(--red);">0</div>
+      </div>
+    </div>
+
+    <!-- Filters Section -->
+    <div class="dashboard-tabs" style="display:flex; gap:6px; margin-bottom:14px; border-bottom:1px solid var(--border-light); padding-bottom:8px;">
+      <button class="btn-tab active" id="tabPurchAll" onclick="window._setPurchasesFilter('all')" style="padding:6px 14px; border-radius:6px; border:none; background:var(--surface-alt, #f1f5f9); font-size:13px; font-weight:600; color:var(--blue); cursor:pointer; transition: all 0.15s ease-in-out; border-bottom: 2px solid var(--blue);">All</button>
+      <button class="btn-tab" id="tabPurchDraft" onclick="window._setPurchasesFilter('draft')" style="padding:6px 14px; border-radius:6px; border:none; background:transparent; font-size:13px; font-weight:600; color:var(--text-3); cursor:pointer; transition: all 0.15s ease-in-out;">Draft</button>
+      <button class="btn-tab" id="tabPurchOrdered" onclick="window._setPurchasesFilter('ordered')" style="padding:6px 14px; border-radius:6px; border:none; background:transparent; font-size:13px; font-weight:600; color:var(--text-3); cursor:pointer; transition: all 0.15s ease-in-out;">Ordered</button>
+      <button class="btn-tab" id="tabPurchPartially" onclick="window._setPurchasesFilter('partially_received')" style="padding:6px 14px; border-radius:6px; border:none; background:transparent; font-size:13px; font-weight:600; color:var(--text-3); cursor:pointer; transition: all 0.15s ease-in-out;">Partially Received</button>
+      <button class="btn-tab" id="tabPurchReceived" onclick="window._setPurchasesFilter('received')" style="padding:6px 14px; border-radius:6px; border:none; background:transparent; font-size:13px; font-weight:600; color:var(--text-3); cursor:pointer; transition: all 0.15s ease-in-out;">Fully Received</button>
+      <button class="btn-tab" id="tabPurchCancelled" onclick="window._setPurchasesFilter('cancelled')" style="padding:6px 14px; border-radius:6px; border:none; background:transparent; font-size:13px; font-weight:600; color:var(--text-3); cursor:pointer; transition: all 0.15s ease-in-out;">Cancelled</button>
+    </div>
+
+    <!-- Empty State -->
+    <div id="purchDashboardEmptyState" style="display:none; padding:48px; text-align:center; background:var(--bg); border:1px solid var(--border-md); border-radius:8px; margin-top:12px;">
+      <i class="ti ti-shopping-cart" style="font-size:36px; color:var(--text-3); display:block; margin-bottom:12px;"></i>
+      <h3 style="font-size:16px; font-weight:600; color:var(--text); margin-top:0; margin-bottom:6px;">No Purchase Orders Found</h3>
+      <p style="font-size:13px; color:var(--text-3); margin-top:0; margin-bottom:16px; max-width:320px; margin-left:auto; margin-right:auto;">Get started by creating your first purchase order to restock your inventory from suppliers.</p>
+      <button class="btn-primary" onclick="window._handleNewPurchaseOrder()" style="padding:6px 14px; font-size:12px; height:32px; font-weight:600; cursor:pointer;">
+        Create Purchase Order
+      </button>
+    </div>
+
+    <!-- Table Container -->
+    <div id="purchDashboardTableContainer" style="overflow-x:auto; border:1px solid var(--border); border-radius:var(--radius-sm); position:relative; margin-top:12px; display:none;">
+      <table class="pick-table" style="table-layout:auto; min-width:1000px; border-collapse:collapse; width:100%;" id="purchasesTable">
+        <thead style="position:sticky; top:0; background:var(--surface); z-index:5;">
+          <tr>
+            <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Purchase No.</th>
+            <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Supplier</th>
+            <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Order Date</th>
+            <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Expected Delivery</th>
+            <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Items</th>
+            <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Status</th>
+            <th style="padding:12px 14px; border-bottom:2px solid var(--border-md); text-align:left; font-size:13px; color:var(--text);">Total Amount</th>
+          </tr>
+        </thead>
+        <tbody id="purchasesTableBody">
+          <!-- Dynamic purchase rows -->
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+
+  <!-- PURCHASE ORDER DETAILS PAGE -->
+  <div id="purchaseOrderDetailsView" style="display:none; position:relative; padding:24px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px; box-shadow:0 4px 6px -1px rgba(0,0,0,0.05);">
+    
+    <!-- Top Bar with Back Button -->
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid var(--border-light); padding-bottom:16px;">
+      <div>
+        <h2 style="font-size:20px; font-weight:700; color:var(--text); margin:0;" id="lblPurchDetailsTitle">Purchase Order Details</h2>
+        <span style="font-size:12px; color:var(--text-3);" id="lblPurchDetailsSupplierSub">Supplier Name</span>
+      </div>
+      <div style="display:flex; gap:10px;">
+        <button class="btn-primary" id="btnReceiveGoods" onclick="window._openReceiveGoodsModal()" style="display:none; padding:6px 14px; font-size:12px; height:32px; font-weight:600; cursor:pointer;">
+          <i class="ti ti-truck" style="margin-right:4px;"></i> Receive Goods
+        </button>
+        <button class="btn-secondary" onclick="window._showPurchasesDashboard(true)" style="padding:6px 14px; font-size:12px; height:32px; font-weight:500; cursor:pointer;">
+          <i class="ti ti-arrow-left" style="margin-right:4px;"></i> Back to Purchases
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Details Grid -->
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:24px; margin-bottom:24px;">
+      
+      <!-- Purchase Information -->
+      <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg);">
+        <h4 style="font-size:12px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em; margin-top:0; margin-bottom:12px; border-bottom:1px solid var(--border-light); padding-bottom:6px;">Purchase Information</h4>
+        <table style="width:100%; font-size:13px; border-collapse:collapse;">
+          <tr style="height:32px;">
+            <td style="color:var(--text-3); font-weight:500; width:150px;">Purchase Number</td>
+            <td style="color:var(--text); font-weight:600; font-family:var(--mono);" id="lblPurchDetailsNo">—</td>
+          </tr>
+          <tr style="height:32px;">
+            <td style="color:var(--text-3); font-weight:500;">Supplier</td>
+            <td style="color:var(--text); font-weight:600;" id="lblPurchDetailsSupplier">—</td>
+          </tr>
+          <tr style="height:32px;">
+            <td style="color:var(--text-3); font-weight:500;">Order Date</td>
+            <td style="color:var(--text-2);" id="lblPurchDetailsOrderDate">—</td>
+          </tr>
+          <tr style="height:32px;">
+            <td style="color:var(--text-3); font-weight:500;">Expected Delivery</td>
+            <td style="color:var(--text-2);" id="lblPurchDetailsExpectedDelivery">—</td>
+          </tr>
+          <tr style="height:32px;">
+            <td style="color:var(--text-3); font-weight:500;">Status</td>
+            <td><span id="lblPurchDetailsStatus" style="display:inline-block; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:600; text-transform:uppercase;">—</span></td>
+          </tr>
+        </table>
+      </div>
+
+      <!-- Summary & Notes -->
+      <div style="display:flex; flex-direction:column; gap:20px;">
+        <!-- Summary Card -->
+        <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg);">
+          <h4 style="font-size:12px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em; margin-top:0; margin-bottom:12px; border-bottom:1px solid var(--border-light); padding-bottom:6px;">Order Summary</h4>
+          <table style="width:100%; font-size:13px; border-collapse:collapse;">
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500; width:150px;">Total Items</td>
+              <td style="color:var(--text); font-weight:600; font-family:var(--mono);" id="lblPurchDetailsTotalItems">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Subtotal</td>
+              <td style="color:var(--text); font-family:var(--mono);" id="lblPurchDetailsSubtotal">—</td>
+            </tr>
+            <tr style="height:32px;">
+              <td style="color:var(--text-3); font-weight:500;">Tax (placeholder)</td>
+              <td style="color:var(--text-3); font-style:italic;" id="lblPurchDetailsTax">18% (GST)</td>
+            </tr>
+            <tr style="height:32px; border-top:1px dashed var(--border-md);">
+              <td style="color:var(--text-2); font-weight:600;">Grand Total</td>
+              <td style="color:var(--text); font-weight:700; font-family:var(--mono);" id="lblPurchDetailsGrandTotal">—</td>
+            </tr>
+          </table>
+        </div>
+
+        <!-- Notes -->
+        <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg); flex:1;">
+          <h4 style="font-size:12px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em; margin-top:0; margin-bottom:8px; border-bottom:1px solid var(--border-light); padding-bottom:6px;">Notes</h4>
+          <div style="font-size:13px; color:var(--text-2); line-height:1.5;" id="lblPurchDetailsNotes">—</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Items List Table -->
+    <div>
+      <h3 style="font-size:15px; font-weight:700; color:var(--text); margin-top:0; margin-bottom:12px;">Ordered Items</h3>
+      <div style="overflow-x:auto; border:1px solid var(--border-md); border-radius:8px;">
+        <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13px;">
+          <thead>
+            <tr style="background:var(--surface-alt, #f8fafc); border-bottom:1px solid var(--border-md); height:40px;">
+              <th style="padding:10px 16px; font-weight:600; color:var(--text-2);">Product</th>
+              <th style="padding:10px 16px; font-weight:600; color:var(--text-2); text-align:right;">Ordered Quantity</th>
+              <th style="padding:10px 16px; font-weight:600; color:var(--text-2);">Unit</th>
+              <th style="padding:10px 16px; font-weight:600; color:var(--text-2); text-align:right;">Unit Cost</th>
+              <th style="padding:10px 16px; font-weight:600; color:var(--text-2); text-align:right;">Line Total</th>
+            </tr>
+          </thead>
+          <tbody id="lblPurchDetailsItemsBody">
+            <!-- Items rows rendered dynamically -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- SUPPLIER DASHBOARD -->
+  <div id="supplierDashboardView" style="display:none; position:relative; padding:24px; background:var(--surface); border:1px solid var(--border-md); border-radius:8px; box-shadow:0 4px 6px -1px rgba(0,0,0,0.05);">
+    
+    <!-- Header -->
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid var(--border-light); padding-bottom:16px;">
+      <div>
+        <h2 style="font-size:20px; font-weight:700; color:var(--text); margin:0;">Supplier Directory</h2>
+        <span style="font-size:12px; color:var(--text-3);">Manage and monitor all supplier catalog registries</span>
+      </div>
+      <button class="btn-primary" onclick="window._handleNewSupplier()" style="padding:0 16px; height:36px; font-size:13px; font-weight:600;">
+        <i class="ti ti-plus" style="margin-right:4px;"></i> New Supplier
+      </button>
+    </div>
+
+    <!-- Summary Cards Grid (6 cards) -->
+    <div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:16px; margin-bottom:24px;">
+      <!-- Total Suppliers -->
+      <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg); display:flex; flex-direction:column; justify-content:space-between; min-height:85px;">
+        <span style="font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em;">Total Suppliers</span>
+        <span style="font-size:24px; font-weight:700; color:var(--text); font-family:var(--mono);" id="supStatTotal">0</span>
+      </div>
+      <!-- Active Suppliers -->
+      <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg); display:flex; flex-direction:column; justify-content:space-between; min-height:85px;">
+        <span style="font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em;">Active</span>
+        <span style="font-size:24px; font-weight:700; color:#10b981; font-family:var(--mono);" id="supStatActive">0</span>
+      </div>
+      <!-- Inactive Suppliers -->
+      <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg); display:flex; flex-direction:column; justify-content:space-between; min-height:85px;">
+        <span style="font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em;">Inactive</span>
+        <span style="font-size:24px; font-weight:700; color:#6b7280; font-family:var(--mono);" id="supStatInactive">0</span>
+      </div>
+      <!-- Preferred Suppliers -->
+      <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg); display:flex; flex-direction:column; justify-content:space-between; min-height:85px;">
+        <span style="font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em;">Preferred</span>
+        <span style="font-size:24px; font-weight:700; color:#f59e0b; font-family:var(--mono);" id="supStatPreferred">0</span>
+      </div>
+      <!-- Active POs -->
+      <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg); display:flex; flex-direction:column; justify-content:space-between; min-height:85px;">
+        <span style="font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em; line-height:1.2;">With Active POs</span>
+        <span style="font-size:24px; font-weight:700; color:#3b82f6; font-family:var(--mono);" id="supStatOutstanding">0</span>
+      </div>
+      <!-- Recently Added -->
+      <div style="border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg); display:flex; flex-direction:column; justify-content:space-between; min-height:85px;">
+        <span style="font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:0.05em;">Recently Added</span>
+        <span style="font-size:24px; font-weight:700; color:#8b5cf6; font-family:var(--mono);" id="supStatRecent">0</span>
+      </div>
+    </div>
+
+    <!-- Filters & Action Bar -->
+    <div style="display:flex; border-bottom:1px solid var(--border-md); margin-bottom:20px;">
+      <button id="tabSupAll" onclick="window._setSuppliersFilter('all')" class="active" style="padding:10px 16px; border:none; background:transparent; font-size:13px; font-weight:600; color:var(--blue); border-bottom:2px solid var(--blue); cursor:pointer;">
+        All Suppliers
+      </button>
+      <button id="tabSupActive" onclick="window._setSuppliersFilter('active')" style="padding:10px 16px; border:none; background:transparent; font-size:13px; font-weight:500; color:var(--text-3); cursor:pointer;">
+        Active
+      </button>
+      <button id="tabSupInactive" onclick="window._setSuppliersFilter('inactive')" style="padding:10px 16px; border:none; background:transparent; font-size:13px; font-weight:500; color:var(--text-3); cursor:pointer;">
+        Inactive
+      </button>
+      <button id="tabSupPreferred" onclick="window._setSuppliersFilter('preferred')" style="padding:10px 16px; border:none; background:transparent; font-size:13px; font-weight:500; color:var(--text-3); cursor:pointer;">
+        Preferred
+      </button>
+    </div>
+
+    <!-- Empty State -->
+    <div id="supDashboardEmptyState" style="display:none; padding:48px; text-align:center; border:1px dashed var(--border-md); border-radius:8px; background:var(--bg); margin-bottom:20px;">
+      <i class="ti ti-truck" style="font-size:48px; color:var(--text-3); margin-bottom:16px; display:inline-block;"></i>
+      <h3 style="font-size:16px; font-weight:700; color:var(--text); margin:0 0 8px 0;">No Suppliers Found</h3>
+      <p style="font-size:13px; color:var(--text-3); margin:0; max-width:400px; margin-left:auto; margin-right:auto;">
+        Get started by adding your first supplier record to establish replenishment flows.
+      </p>
+    </div>
+
+    <!-- Table Container -->
+    <div id="supDashboardTableContainer" style="overflow-x:auto; border:1px solid var(--border-md); border-radius:8px; background:var(--surface);">
+      <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13px;">
+        <thead>
+          <tr style="background:var(--surface-alt, #f8fafc); border-bottom:1px solid var(--border-md); height:40px;">
+            <th style="padding:10px 16px; font-weight:600; color:var(--text-2);">Supplier</th>
+            <th style="padding:10px 16px; font-weight:600; color:var(--text-2);">Contact Person</th>
+            <th style="padding:10px 16px; font-weight:600; color:var(--text-2);">Phone</th>
+            <th style="padding:10px 16px; font-weight:600; color:var(--text-2);">Email</th>
+            <th style="padding:10px 16px; font-weight:600; color:var(--text-2);">City</th>
+            <th style="padding:10px 16px; font-weight:600; color:var(--text-2);">Status</th>
+            <th style="padding:10px 16px; font-weight:600; color:var(--text-2);">Last Purchase</th>
+          </tr>
+        </thead>
+        <tbody id="suppliersTableBody">
+          <!-- Dynamic supplier rows -->
+        </tbody>
+      </table>
+    </div>
+
+  </div>
+
   <!-- PRODUCT CRUD DIALOG / MODAL FORM -->
   <div class="modal-overlay" id="pmProductModal" style="display:none; z-index:120;" onclick="if(event.target===this)window._pmCloseProductModal()" role="dialog" aria-modal="true" aria-labelledby="pmModalTitle">
-    <div class="modal" style="max-width:650px; width:90%; max-height:85vh; overflow-y:auto; padding:20px;">
-      <div class="modal-head" style="margin-bottom:12px; display:flex; justify-content:space-between; align-items:flex-start;">
+    <div class="modal" style="max-width:700px; width:92%; max-height:88vh; overflow-y:auto; padding:24px 28px;">
+
+      <!-- Header -->
+      <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:20px;">
         <div>
-          <div class="modal-title" id="pmModalTitle" style="font-size:16px; font-weight:600; color:var(--text)">Add Product</div>
-          <div class="modal-sub" id="pmModalSub" style="font-size:12px; color:var(--text-3); margin-top:3px">Enter details for the new product</div>
+          <div id="pmModalTitle" style="font-size:18px; font-weight:700; color:var(--text); letter-spacing:-0.01em;">Add Product</div>
+          <div id="pmModalSub" style="font-size:12px; color:var(--text-3); margin-top:4px;">Enter details for the new product</div>
         </div>
-        <button class="close-btn" onclick="window._pmCloseProductModal()" aria-label="Close" style="background:none; border:none; cursor:pointer; color:var(--text-3);">
-          <i class="ti ti-x" aria-hidden="true" style="font-size:16px;"></i>
+        <button class="close-btn" onclick="window._pmCloseProductModal()" aria-label="Close" style="background:none; border:none; cursor:pointer; color:var(--text-3); padding:4px; border-radius:4px;">
+          <i class="ti ti-x" aria-hidden="true" style="font-size:18px;"></i>
         </button>
       </div>
       
       <form id="pmProductForm" onsubmit="window._pmSaveProduct(event)">
         <input type="hidden" id="pmProductId" />
         
-        <!-- Friendly validation alert area -->
-        <div id="pmFormValidationAlert" style="display:none; padding:8px 12px; margin-bottom:12px; background:#FEE2E2; border:1px solid #FCA5A5; border-radius:6px; color:#991B1B; font-size:12px; font-weight:500;"></div>
-        
-        <!-- Form Fields Grid -->
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">
-          <!-- Left Side -->
-          <div style="display:flex; flex-direction:column; gap:10px;">
-            <div>
+        <!-- Validation Alert -->
+        <div id="pmFormValidationAlert" style="display:none; padding:10px 14px; margin-bottom:16px; background:#FEE2E2; border:1px solid #FCA5A5; border-radius:8px; color:#991B1B; font-size:12px; font-weight:500;"></div>
+
+        <!-- ═══ SECTION: Basic Information ═══ -->
+        <div style="margin-bottom:20px;">
+          <div style="font-size:11px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:10px; padding-bottom:6px; border-bottom:1px solid var(--border-light);">Basic Information</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px 16px;">
+            <div style="grid-column:1 / -1;">
               <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Product Name *</label>
               <input type="text" id="pmFormName" required style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" />
             </div>
@@ -1899,53 +2575,55 @@
             </div>
             <div>
               <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Description</label>
-              <textarea id="pmFormDescription" style="width:100%; height:60px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none; resize:none; font-family:var(--sans);"></textarea>
-            </div>
-            
-            <!-- Location (Rack-Row-Col) -->
-            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px;">
-              <div>
-                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Rack</label>
-                <input type="text" id="pmFormRack" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="e.g. B" />
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Row</label>
-                <input type="number" id="pmFormRow" min="1" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="e.g. 1" />
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Column</label>
-                <input type="text" id="pmFormCol" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="e.g. b" />
-              </div>
+              <textarea id="pmFormDescription" style="width:100%; height:56px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none; resize:none; font-family:var(--sans);"></textarea>
             </div>
           </div>
-          
-          <!-- Right Side -->
-          <div style="display:flex; flex-direction:column; gap:10px;">
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-              <div>
-                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Selling Price *</label>
-                <input type="number" step="0.01" min="0" id="pmFormSellingPrice" required style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none; font-family:var(--mono);" />
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Cost Price *</label>
-                <input type="number" step="0.01" min="0" id="pmFormCostPrice" required style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none; font-family:var(--mono);" />
-              </div>
+        </div>
+
+        <!-- ═══ SECTION: Pricing & Stock ═══ -->
+        <div style="margin-bottom:20px;">
+          <div style="font-size:11px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:10px; padding-bottom:6px; border-bottom:1px solid var(--border-light);">Pricing & Stock</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px 16px;">
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Purchase Price *</label>
+              <input type="number" step="0.01" min="0" id="pmFormCostPrice" required oninput="window._pmValidatePricing()" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none; font-family:var(--mono);" />
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;">
-              <div>
-                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">GST (%)</label>
-                <input type="number" min="0" max="28" id="pmFormGST" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="18" />
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Stock *</label>
-                <input type="number" min="0" id="pmFormStock" required style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" />
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Min Stock</label>
-                <input type="number" min="0" id="pmFormMinStock" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="5" />
-              </div>
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Selling Price *</label>
+              <input type="number" step="0.01" min="0" id="pmFormSellingPrice" required oninput="window._pmValidatePricing()" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none; font-family:var(--mono);" />
+              <div id="pmPricingError" style="display:none; font-size:11px; color:#DC2626; margin-top:3px;">&#9888; Selling Price must be greater than or equal to the Purchase Price.</div>
             </div>
-            
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">GST (%)</label>
+              <input type="number" min="0" max="28" id="pmFormGST" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="18" />
+            </div>
+            <div style="display:contents;"></div>
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Stock *</label>
+              <input type="number" min="0" id="pmFormStock" required style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" />
+            </div>
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Minimum Stock</label>
+              <input type="number" min="0" id="pmFormMinStock" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="5" />
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══ SECTION: Status & Product Details ═══ -->
+        <div style="margin-bottom:20px;">
+          <div style="font-size:11px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:10px; padding-bottom:6px; border-bottom:1px solid var(--border-light);">Status & Details</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px 16px;">
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Status</label>
+              <select id="pmFormStatus" style="width:100%; height:34px; padding:0 8px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; font-weight:500; outline:none; cursor:pointer;">
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+            </div>
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Variant Type</label>
+              <input type="text" id="pmFormVariantType" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="e.g. Mild Steel" />
+            </div>
             <div>
               <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Supplier</label>
               <input type="text" id="pmFormSupplier" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" />
@@ -1954,49 +2632,54 @@
               <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Keywords (comma separated)</label>
               <input type="text" id="pmFormKeywords" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="welding, rod, mild steel" />
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
-              <div>
-                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Status</label>
-                <select id="pmFormStatus" style="width:100%; height:34px; padding:0 8px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; font-weight:500; outline:none; cursor:pointer;">
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                </select>
-              </div>
-              <div>
-                <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Variant Type</label>
-                <input type="text" id="pmFormVariantType" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="e.g. Mild Steel" />
-              </div>
-            </div>
           </div>
         </div>
-        
-        <!-- Unit Selection (Selling Unit System) -->
-        <div style="margin-top:12px; border-top:1px solid var(--border-light); padding-top:10px;">
-          <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Selling Unit Configuration</label>
-          <div style="display:grid; grid-template-columns:1fr 2fr; gap:16px;">
+
+        <!-- ═══ SECTION: Location ═══ -->
+        <div style="margin-bottom:20px;">
+          <div style="font-size:11px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:10px; padding-bottom:6px; border-bottom:1px solid var(--border-light);">Location</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px;">
             <div>
-              <label style="font-size:10px; font-weight:600; color:var(--text-3); display:block; margin-bottom:2px;">Default Selling Unit *</label>
-              <select id="pmFormDefaultUnit" required onchange="window._pmOnDefaultUnitChange(this.value)" style="width:100%; height:32px; padding:0 8px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:12px; font-weight:500; outline:none; cursor:pointer;"></select>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Rack</label>
+              <input type="text" id="pmFormRack" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="e.g. B" />
             </div>
             <div>
-              <label style="font-size:10px; font-weight:600; color:var(--text-3); display:block; margin-bottom:4px;">Allowed Selling Units (Select all that apply)</label>
-              <div id="pmFormAllowedUnitsCheckboxes" style="display:flex; flex-wrap:wrap; gap:8px 12px; padding:4px 0;">
-                <!-- Dynamically populated checkboxes -->
-              </div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Row</label>
+              <input type="number" id="pmFormRow" min="1" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="e.g. 1" />
+            </div>
+            <div>
+              <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Column</label>
+              <input type="text" id="pmFormCol" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="e.g. b" />
             </div>
           </div>
         </div>
 
-        <!-- Notes Field -->
-        <div style="margin-top:10px;">
-          <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Notes (Archived reasons, audit comments, etc.)</label>
-          <input type="text" id="pmFormNotes" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" />
+        <!-- ═══ SECTION: Selling Unit Configuration ═══ -->
+        <div style="margin-bottom:20px;">
+          <div style="font-size:11px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:10px; padding-bottom:6px; border-bottom:1px solid var(--border-light);">Selling Unit Configuration</div>
+          <div style="margin-bottom:12px;">
+            <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Default Selling Unit *</label>
+            <select id="pmFormDefaultUnit" required onchange="window._pmOnDefaultUnitChange(this.value)" style="width:100%; height:34px; padding:0 8px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; font-weight:500; outline:none; cursor:pointer;"></select>
+          </div>
+          <div>
+            <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:6px;">Allowed Selling Units</label>
+            <div id="pmFormAllowedUnitsCheckboxes" style="display:grid; grid-template-columns:repeat(4, 1fr); gap:6px 16px;"></div>
+          </div>
+        </div>
+
+        <!-- ═══ SECTION: Notes ═══ -->
+        <div style="margin-bottom:20px;">
+          <div style="font-size:11px; font-weight:700; color:var(--text-3); text-transform:uppercase; letter-spacing:0.06em; margin-bottom:10px; padding-bottom:6px; border-bottom:1px solid var(--border-light);">Notes</div>
+          <div>
+            <label style="font-size:11px; font-weight:600; color:var(--text-2); display:block; margin-bottom:4px;">Notes</label>
+            <input type="text" id="pmFormNotes" style="width:100%; height:34px; padding:6px 10px; border-radius:6px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-size:13px; outline:none;" placeholder="Archived reasons, audit comments, etc." />
+          </div>
         </div>
 
         <!-- Form Actions -->
-        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px; border-top:1px solid var(--border-light); padding-top:12px;">
-          <button type="button" class="btn-ghost" onclick="window._pmCloseProductModal()" style="height:36px; padding:0 16px; border:none; cursor:pointer; background:transparent;">Cancel</button>
-          <button type="submit" class="btn-primary" style="height:36px; padding:0 16px; cursor:pointer; font-weight:600;">Save Product</button>
+        <div style="display:flex; justify-content:flex-end; gap:10px; padding-top:16px; border-top:1px solid var(--border-light);">
+          <button type="button" class="btn-ghost" onclick="window._pmCloseProductModal()" style="height:36px; padding:0 20px; border:none; cursor:pointer; background:transparent; font-size:13px; font-weight:500;">Cancel</button>
+          <button type="submit" id="pmSaveProductBtn" class="btn-primary" style="height:36px; padding:0 20px; cursor:pointer; font-weight:600; font-size:13px;">Save Product</button>
         </div>
       </form>
     </div>
@@ -2037,7 +2720,224 @@
     </div>
   </div>
 
+  <!-- ═══════════════════════════════════════════════════
+       VIEW 7: IMPORT CENTER
+       ═══════════════════════════════════════════════════ -->
+  <div id="importCenterView" style="display:none">
+    <!-- Import Center Main -->
+    <div id="importCenterMain">
+      <div style="margin-bottom:24px">
+        <div style="font-size:18px; font-weight:600; color:var(--text); margin-bottom:4px;">Import Center</div>
+        <div style="font-size:13px; color:var(--text-3);">Import products and other business data into StorePilot using Excel or CSV files.</div>
+      </div>
+
+      <!-- Import Products Card -->
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:16px; margin-bottom:32px;">
+        <div class="import-card" onclick="window._openProductImport()" style="cursor:pointer;">
+          <div style="display:flex; align-items:center; gap:12px; margin-bottom:8px;">
+            <div style="width:40px; height:40px; border-radius:10px; background:var(--blue-lt, #eff6ff); display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+              <i class="ti ti-package" style="font-size:18px; color:var(--blue);"></i>
+            </div>
+            <div style="font-size:14px; font-weight:600; color:var(--text);">Import Products</div>
+          </div>
+          <div style="font-size:12px; color:var(--text-3); line-height:1.5; margin-bottom:12px;">Import new products or update existing products from an Excel (.xlsx) or CSV file.</div>
+          <button class="btn-primary" style="padding:0 16px; font-size:12px; height:32px; width:100%; justify-content:center;">
+            <i class="ti ti-upload" aria-hidden="true"></i> Start Import
+          </button>
+        </div>
+      </div>
+
+      <!-- Future Import Modules -->
+      <div style="margin-bottom:8px;">
+        <div style="font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--text-3); margin-bottom:12px;">Future Import Modules</div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:12px;">
+          <div class="import-card import-card-disabled">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
+              <i class="ti ti-box" style="font-size:16px; color:var(--text-3);"></i>
+              <div style="font-size:13px; font-weight:500; color:var(--text-3);">Inventory</div>
+            </div>
+            <div style="font-size:11px; color:var(--text-3); opacity:0.6;">Coming Soon</div>
+          </div>
+          <div class="import-card import-card-disabled">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
+              <i class="ti ti-truck" style="font-size:16px; color:var(--text-3);"></i>
+              <div style="font-size:13px; font-weight:500; color:var(--text-3);">Suppliers</div>
+            </div>
+            <div style="font-size:11px; color:var(--text-3); opacity:0.6;">Coming Soon</div>
+          </div>
+          <div class="import-card import-card-disabled">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
+              <i class="ti ti-shopping-cart" style="font-size:16px; color:var(--text-3);"></i>
+              <div style="font-size:13px; font-weight:500; color:var(--text-3);">Purchases</div>
+            </div>
+            <div style="font-size:11px; color:var(--text-3); opacity:0.6;">Coming Soon</div>
+          </div>
+          <div class="import-card import-card-disabled">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
+              <i class="ti ti-users" style="font-size:16px; color:var(--text-3);"></i>
+              <div style="font-size:13px; font-weight:500; color:var(--text-3);">Customers</div>
+            </div>
+            <div style="font-size:11px; color:var(--text-3); opacity:0.6;">Coming Soon</div>
+          </div>
+          <div class="import-card import-card-disabled">
+            <div style="display:flex; align-items:center; gap:10px; margin-bottom:6px;">
+              <i class="ti ti-category" style="font-size:16px; color:var(--text-3);"></i>
+              <div style="font-size:13px; font-weight:500; color:var(--text-3);">Categories</div>
+            </div>
+            <div style="font-size:11px; color:var(--text-3); opacity:0.6;">Coming Soon</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Product Import Page -->
+    <div id="productImportView" style="display:none">
+      <div style="display:flex; align-items:center; gap:12px; margin-bottom:24px;">
+        <button class="btn-ghost" onclick="window._backToImportCenter()" style="padding:4px 8px; height:28px; font-size:12px;">
+          <i class="ti ti-arrow-left" aria-hidden="true"></i> Back
+        </button>
+        <div>
+          <div style="font-size:18px; font-weight:600; color:var(--text);">Product Import</div>
+          <div style="font-size:13px; color:var(--text-3);">Upload an Excel (.xlsx) or CSV (.csv) file to import products.</div>
+        </div>
+      </div>
+
+      <!-- Upload Zone -->
+      <div id="importUploadZone" class="import-upload-zone" onclick="document.getElementById('importFileInput').click()">
+        <input type="file" id="importFileInput" accept=".xlsx,.csv" style="display:none" onchange="window._handleFileSelect(event)" />
+        <div id="importUploadContent">
+          <i class="ti ti-upload" style="font-size:36px; color:var(--text-3); opacity:0.5; display:block; margin-bottom:12px;"></i>
+          <div style="font-size:14px; font-weight:500; color:var(--text); margin-bottom:4px;">Drop your file here or click to browse</div>
+          <div style="font-size:12px; color:var(--text-3);">Supports .xlsx and .csv files</div>
+        </div>
+      </div>
+
+      <!-- File Info Card (hidden by default) -->
+      <div id="importFileInfo" style="display:none; margin-top:16px;">
+        <div style="background:var(--surface); border:1px solid var(--border-md); border-radius:var(--radius-sm); padding:16px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <div id="importFileIcon" style="width:40px; height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center; flex-shrink:0;">
+                <i class="ti ti-file-spreadsheet" style="font-size:18px;"></i>
+              </div>
+              <div>
+                <div id="importFileName" style="font-size:14px; font-weight:600; color:var(--text);"></div>
+                <div id="importFileMeta" style="font-size:12px; color:var(--text-3); margin-top:2px;"></div>
+              </div>
+            </div>
+            <button class="btn-ghost" onclick="window._replaceImportFile()" style="padding:4px 10px; height:28px; font-size:11px; margin-left:0;">
+              <i class="ti ti-refresh" aria-hidden="true"></i> Replace File
+            </button>
+          </div>
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:12px; padding:12px; background:var(--bg); border-radius:var(--radius-sm);">
+            <div>
+              <div style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--text-3); margin-bottom:2px;">File Name</div>
+              <div id="importDetailName" style="font-size:12px; font-weight:500; color:var(--text); word-break:break-all;"></div>
+            </div>
+            <div>
+              <div style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--text-3); margin-bottom:2px;">File Type</div>
+              <div id="importDetailType" style="font-size:12px; font-weight:500; color:var(--text);"></div>
+            </div>
+            <div>
+              <div style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--text-3); margin-bottom:2px;">File Size</div>
+              <div id="importDetailSize" style="font-size:12px; font-weight:500; color:var(--text);"></div>
+            </div>
+            <div>
+              <div style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--text-3); margin-bottom:2px;">Upload Time</div>
+              <div id="importDetailTime" style="font-size:12px; font-weight:500; color:var(--text);"></div>
+            </div>
+            <div>
+              <div style="font-size:10px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--text-3); margin-bottom:2px;">Worksheets</div>
+              <div id="importDetailSheets" style="font-size:12px; font-weight:500; color:var(--text);"></div>
+            </div>
+          </div>
+          <div id="importSuccessMsg" style="display:none; margin-top:12px; padding:8px 12px; background:#f0fdf4; border:1px solid #bbf7d0; border-radius:var(--radius-sm); color:#166534; font-size:12px; font-weight:500;">
+            <i class="ti ti-check" style="margin-right:6px;"></i> File loaded successfully
+          </div>
+
+          <!-- Sheet Selection Section -->
+          <div id="importSheetSelectSection" style="margin-top: 16px; display: none;">
+            <div style="font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--text-3); margin-bottom:8px;">Select Worksheet</div>
+            <div id="importSheetList" style="display:flex; flex-direction:column; gap:8px;">
+              <!-- Worksheet items will be injected here -->
+            </div>
+          </div>
+
+          <!-- Header Mapping Section -->
+          <div id="importMappingSection" style="margin-top: 16px; display: none;">
+            <div style="font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--text-3); margin-bottom:8px;">Header Mapping</div>
+            <div style="overflow-x:auto; border:1px solid var(--border-light); border-radius:var(--radius-sm); background:var(--bg); max-height:280px; overflow-y:auto;">
+              <table style="width:100%; border-collapse:collapse; text-align:left; font-size:12px; line-height:1.5;">
+                <thead>
+                  <tr style="border-bottom:1px solid var(--border-light); background:var(--surface); position:sticky; top:0; z-index:1;">
+                    <th style="padding:10px 14px; font-weight:600; color:var(--text-3);">Spreadsheet Header</th>
+                    <th style="padding:10px 14px; font-weight:600; color:var(--text-3);">StorePilot Field</th>
+                    <th style="padding:10px 14px; font-weight:600; color:var(--text-3); text-align:right;">Confidence</th>
+                  </tr>
+                </thead>
+                <tbody id="importMappingTableBody">
+                  <!-- Row items will be dynamically injected here -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+          
+          <!-- Continue Button -->
+          <div style="margin-top: 20px; display: flex; justify-content: flex-end;">
+            <button id="importContinueBtn" class="btn-primary" disabled onclick="window._onImportContinue()" style="padding: 0 16px; height: 36px; font-size: 13px;">
+              Continue <i class="ti ti-arrow-right" style="margin-left: 6px;"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
 </div><!-- /.main-content -->
+
+<!-- RECEIVE GOODS MODAL -->
+<div class="modal-overlay" id="purchReceiveGoodsModal" style="display:none; z-index:150;" onclick="if(event.target===this)window._closeReceiveGoodsModal()" role="dialog" aria-modal="true" aria-labelledby="receiveModalTitle">
+  <div class="modal" style="max-width:750px; width:92%; max-height:85vh; overflow-y:auto; padding:24px 28px;">
+    
+    <!-- Header -->
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:20px;">
+      <div>
+        <div id="receiveModalTitle" style="font-size:18px; font-weight:700; color:var(--text); letter-spacing:-0.01em;">Receive Goods</div>
+        <div id="receiveModalSub" style="font-size:12px; color:var(--text-3); margin-top:4px;">Record physically received items to update inventory stock</div>
+      </div>
+      <button class="close-btn" onclick="window._closeReceiveGoodsModal()" aria-label="Close" style="background:none; border:none; cursor:pointer; color:var(--text-3); padding:4px; border-radius:4px;">
+        <i class="ti ti-x" aria-hidden="true" style="font-size:18px;"></i>
+      </button>
+    </div>
+
+    <input type="hidden" id="receivePurchaseId" />
+
+    <!-- Items Table -->
+    <div style="overflow-x:auto; border:1px solid var(--border-md); border-radius:8px; margin-bottom:20px;">
+      <table style="width:100%; border-collapse:collapse; text-align:left; font-size:13px;">
+        <thead>
+          <tr style="background:var(--surface-alt, #f8fafc); border-bottom:1px solid var(--border-md); height:40px;">
+            <th style="padding:10px 16px; font-weight:600; color:var(--text-2);">Product</th>
+            <th style="padding:10px 16px; font-weight:600; color:var(--text-2); text-align:right; width:110px;">Ordered Qty</th>
+            <th style="padding:10px 16px; font-weight:600; color:var(--text-2); text-align:right; width:110px;">Previously Rec.</th>
+            <th style="padding:10px 16px; font-weight:600; color:var(--text-2); text-align:right; width:120px;">Receive Now</th>
+            <th style="padding:10px 16px; font-weight:600; color:var(--text-2); text-align:right; width:110px;">Remaining</th>
+          </tr>
+        </thead>
+        <tbody id="receiveModalItemsBody">
+          <!-- Dynamic items rows -->
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Action Buttons -->
+    <div style="display:flex; justify-content:flex-end; gap:12px; border-top:1px solid var(--border-light); padding-top:16px;">
+      <button class="btn-secondary" onclick="window._closeReceiveGoodsModal()" style="height:36px; padding:0 18px; font-weight:500;">Cancel</button>
+      <button class="btn-primary" onclick="window._confirmReceiveGoods()" style="height:36px; padding:0 18px; font-weight:600;">Confirm Receipt</button>
+    </div>
+
+  </div>
+</div>
 
 <!-- ═══════════════════════════════════════════════════
      PRODUCT MODAL (Add to Order / Quick View)
@@ -2189,6 +3089,144 @@
   </div>
 </div>
 
+<!-- Category Management Modal -->
+<div class="modal-overlay" id="categoryManagerModal" style="display:none; z-index:120;" onclick="if(event.target===this)window._closeCategoryManager()" role="dialog" aria-modal="true" aria-labelledby="catManagerTitle">
+  <div class="modal" style="max-width:520px; max-height:80vh; display:flex; flex-direction:column;">
+    <div class="modal-head">
+      <div>
+        <div class="modal-title" id="catManagerTitle">Manage Categories</div>
+        <div class="modal-sub" id="catManagerSub">Add, edit, or remove product categories</div>
+      </div>
+      <button class="close-btn" onclick="window._closeCategoryManager()" aria-label="Close">
+        <i class="ti ti-x" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <div style="flex:1; overflow-y:auto; padding:0 16px 16px;">
+      <!-- Add Category Form -->
+      <div id="catAddForm" style="display:flex; gap:8px; margin-bottom:16px; align-items:flex-end;">
+        <div style="flex:1;">
+          <label class="form-label" for="catAddName">New Category Name</label>
+          <input class="form-input" type="text" id="catAddName" placeholder="e.g. Safety Equipment" autocomplete="off" maxlength="50" />
+        </div>
+        <button class="btn-primary" style="height:36px; white-space:nowrap;" onclick="window._catAdd()">
+          <i class="ti ti-plus" aria-hidden="true"></i> Add
+        </button>
+      </div>
+
+      <!-- Category List -->
+      <div id="catList" style="display:flex; flex-direction:column; gap:4px;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     UNSAVED CHANGES MODAL
+     ═══════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="unsavedChangesModal" style="display:none; z-index:200; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="unsavedModalTitle">
+  <div class="modal-content" style="width:360px; padding:20px; border-radius:8px; background:var(--surface); border:1px solid var(--border-md); box-shadow:0 10px 15px -3px rgba(0,0,0,0.1);">
+    <h3 id="unsavedModalTitle" style="font-size:16px; font-weight:600; color:var(--text); margin-bottom:8px;">Unsaved Changes</h3>
+    <p style="font-size:13px; color:var(--text-3); margin-bottom:20px; line-height:1.5;">You have unsaved changes.<br>If you leave this page, your changes will be lost.</p>
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button class="btn-secondary" id="unsavedChangesStayBtn" style="padding:6px 14px; font-size:12px; height:32px; font-weight:500; cursor:pointer;">Stay</button>
+      <button class="btn-primary" id="unsavedChangesLeaveBtn" style="padding:6px 14px; font-size:12px; height:32px; font-weight:500; background:var(--danger); border:none; cursor:pointer; color:#fff;">Leave</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     COMMAND PALETTE MODAL
+     ═══════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="commandPaletteModal" style="display:none; z-index:300; align-items:center; justify-content:center;" onclick="if(event.target===this) window._closeCommandPalette()" role="dialog" aria-modal="true" aria-labelledby="paletteTitle">
+  <div class="modal-content" style="width:500px; max-height:450px; display:flex; flex-direction:column; padding:0; border-radius:8px; background:var(--surface); border:1px solid var(--border-md); box-shadow:0 10px 15px -3px rgba(0,0,0,0.1); overflow:hidden;">
+    <div style="padding:12px; border-bottom:1px solid var(--border-md); display:flex; align-items:center; gap:8px;">
+      <i class="ti ti-search" style="font-size:16px; color:var(--text-3);" aria-hidden="true"></i>
+      <input type="text" id="commandPaletteSearch" placeholder="Type a command or search..." style="flex:1; border:none; background:none; color:var(--text); font-size:13px; font-weight:500; outline:none; font-family:var(--sans);" autocomplete="off" spellcheck="false" />
+      <span style="font-size:9px; color:var(--text-3); background:var(--bg); border:1px solid var(--border-light); padding:2px 6px; border-radius:4px; font-weight:500; user-select:none;">ESC</span>
+    </div>
+    <div id="commandPaletteList" style="flex:1; overflow-y:auto; padding:8px 0; max-height:380px;">
+      <!-- Command options populated dynamically -->
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     IMPORT ANALYSIS MODAL
+     ═══════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="importAnalysisModal" style="display:none; z-index:250; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="analysisModalTitle">
+  <div class="modal-content" style="width:400px; padding:24px; border-radius:12px; background:var(--surface); border:1px solid var(--border-md); box-shadow:0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04); display:flex; flex-direction:column; gap:16px;">
+    <div style="display:flex; align-items:center; gap:12px;">
+      <div class="spinner-container" style="width:24px; height:24px; position:relative; display:flex; align-items:center; justify-content:center;">
+        <i class="ti ti-loader-quarter-2 spin-anim" style="font-size:20px; color:var(--blue); display:inline-block;"></i>
+      </div>
+      <h3 id="analysisModalTitle" style="font-size:16px; font-weight:600; color:var(--text); margin:0;">Analyzing Import...</h3>
+    </div>
+    
+    <!-- Progress Indicator Bar -->
+    <div style="width:100%; height:6px; background:var(--border-light); border-radius:3px; overflow:hidden; position:relative;">
+      <div id="importAnalysisProgressBar" style="width:0%; height:100%; background:linear-gradient(90deg, var(--blue) 0%, #3b82f6 100%); border-radius:3px; transition: width 0.3s ease;"></div>
+    </div>
+    
+    <!-- Checklist items -->
+    <div id="importAnalysisChecklist" style="display:flex; flex-direction:column; gap:10px; font-size:13px; color:var(--text-2); margin-top:8px;">
+    </div>
+    
+    <div id="importAnalysisStatus" style="font-size:12px; color:var(--text-3); text-align:center; font-style:italic; margin-top:4px;">
+      Preparing import...
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════
+     IMPORT VALIDATION SUMMARY MODAL
+     ═══════════════════════════════════════════════════ -->
+<div class="modal-overlay" id="importValidationSummaryModal" style="display:none; z-index:260; align-items:center; justify-content:center;" role="dialog" aria-modal="true" aria-labelledby="validationSummaryModalTitle">
+  <div class="modal-content" style="width:400px; padding:24px; border-radius:12px; background:var(--surface); border:1px solid var(--border-md); box-shadow:0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04); display:flex; flex-direction:column; gap:20px;">
+    <div>
+      <h3 id="validationSummaryModalTitle" style="font-size:16px; font-weight:600; color:var(--text); margin-bottom:4px;">Import Analysis Complete</h3>
+      <div style="font-size:12px; color:var(--text-3);">Please review StorePilot's findings before committing the import to the database.</div>
+    </div>
+    
+    <!-- Aggregate Counts list -->
+    <div style="display:flex; flex-direction:column; gap:10px; border:1px solid var(--border-md); border-radius:8px; padding:16px; background:var(--bg);">
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:13px;">
+        <span style="color:var(--text-2); font-weight:500;">Ready to Import</span>
+        <span id="summary_readyCount" style="font-weight:600; color:#10b981;">0 Products</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:13px; border-top:1px solid var(--border-light); padding-top:8px;">
+        <span style="color:var(--text-2);">Incomplete Products</span>
+        <span id="summary_incompleteCount" style="font-weight:600; color:var(--text);">0</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:13px; border-top:1px solid var(--border-light); padding-top:8px;">
+        <span style="color:var(--text-2);">Duplicate Products</span>
+        <span id="summary_duplicateCount" style="font-weight:600; color:var(--text);">0</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:13px; border-top:1px solid var(--border-light); padding-top:8px;">
+        <span style="color:var(--text-2);">Existing Products</span>
+        <span id="summary_existingCount" style="font-weight:600; color:var(--text);">0</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:13px; border-top:1px solid var(--border-light); padding-top:8px;">
+        <span style="color:var(--text-2);">Possible Typos</span>
+        <span id="summary_typosCount" style="font-weight:600; color:var(--text);">0</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:13px; border-top:1px solid var(--border-light); padding-top:8px;">
+        <span style="color:var(--text-2);">Rows Skipped</span>
+        <span id="summary_skippedCount" style="font-weight:600; color:var(--text);">0</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; font-size:13px; border-top:1px solid var(--border-light); padding-top:8px;">
+        <span style="color:var(--text-2);">Warnings</span>
+        <span id="summary_warningsCount" style="font-weight:600; color:var(--text);">0</span>
+      </div>
+    </div>
+    
+    <!-- Action Buttons -->
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button class="btn-secondary" id="btnCancelImport" style="padding:6px 14px; font-size:12px; height:32px; font-weight:500; cursor:pointer;">Cancel Import</button>
+      <button class="btn-primary" id="btnConfirmImport" style="padding:6px 14px; font-size:12px; height:32px; font-weight:500; cursor:pointer;">Import Products</button>
+    </div>
+  </div>
+</div>
+
 <!-- ═══════════════════════════════════════════════════
      TOAST
      ═══════════════════════════════════════════════════ -->
@@ -2198,19 +3236,34 @@
      SCRIPTS
      ═══════════════════════════════════════════════════ -->
 <!-- Infrastructure (no dependencies) -->
+<script src="logManager.js"></script>
 <script src="errorLogger.js"></script>
+<script src="sanitizationService.js"></script>
+<script src="validationService.js"></script>
 <script src="config.js"></script>
+<script src="authService.js"></script>
 
 <!-- Schema & Architecture (Phase 1) -->
 <!-- Firebase SDK (compat mode) — loaded before dbAdapter so Firestore is available -->
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="firebaseConfig.js"></script>
 <script src="schema.js"></script>
 <script src="dbAdapter.js"></script>
 <script src="productService.js"></script>
-<script src="inventoryService.js"></script>
-<script src="purchaseService.js"></script>
+<script src="categoryService.js"></script>
+  <script src="inventoryService.js"></script>
+  <script src="productInventoryIntegration.js"></script>
+  <script src="inventoryIntegrityService.js"></script>
+  <script src="inventoryStatusService.js"></script>
+  <script src="inventoryAdjustmentService.js"></script>
+  <script src="inventoryReservationService.js"></script>
+  <script src="inventoryBatchService.js"></script>
+  <script src="purchaseService.js"></script>
+  <script src="purchaseNumberService.js"></script>
+  <script src="purchaseStatusService.js"></script>
+  <script src="supplierService.js"></script>
 <script src="auditService.js"></script>
 <script src="aiService.js"></script>
 <script src="productStatsService.js"></script>
@@ -2221,7 +3274,34 @@
 <script src="orderManager.js"></script>
 <script src="searchManager.js"></script>
 <script src="uiRenderer.js"></script>
+<script src="importHeaderService.js"></script>
+<script src="importMatchingService.js"></script>
+<script src="headerDetector.js"></script>
+<script src="columnMapper.js"></script>
+<script src="requiredColumnValidator.js"></script>
+<script src="dataTypeValidator.js"></script>
+<script src="importModeDetector.js"></script>
+<script src="productSchemaEngine.js"></script>
+<script src="datasetAnalysisEngine.js"></script>
+<script src="internalDuplicateDetector.js"></script>
+<script src="missingDataClassifier.js"></script>
+<script src="existingProductConflictDetector.js"></script>
+  <script src="typoDetectionEngine.js"></script>
+  <script src="importAnalysisReport.js"></script>
+  <script src="importBatchService.js"></script>
+  <script src="importSummaryService.js"></script>
+  <script src="reviewQueueService.js"></script>
+  <script src="duplicateResolutionService.js"></script>
+  <script src="existingProductConflictResolutionService.js"></script>
+  <script src="similarProductReviewService.js"></script>
+  <script src="importHistoryService.js"></script>
+  <script src="databaseCommitEngine.js"></script>
+  <script src="importPipelineService.js"></script>
+  <script src="importCenterController.js"></script>
 <script src="app.js"></script>
+
+<!-- SheetJS for Excel (.xlsx) reading -->
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 
 </body>
 </html>

@@ -1,44 +1,74 @@
 // ============================================================
-//  INVENTORYSERVICE.JS  —  Inventory Domain Service (Phase 1)
+//  INVENTORYSERVICE.JS  —  Inventory CRUD Service
 //  Inventory owns stock. Products never own stock.
 //
-//  Stock API:
+//  This service is the single gateway for Inventory data access.
+//  Business operations (adjust, reserve, batch) belong to
+//  future dedicated services.
+//
+//  Public API:
+//    createInventory(data)
 //    getInventory(productId, variantId)
-//    updateInventory(productId, data)
-//    adjustInventory(productId, delta, reason)
-//    damageInventory(productId, qty)
-//    reserveStock(productId, qty, orderId)
-//    releaseStock(productId, qty, orderId)
-//    getLowStock(threshold)
+//    getInventoryByProductId(productId)
+//    updateInventory(productId, data, variantId)
+//    deleteInventory(productId, variantId)
+//    inventoryExists(productId, variantId)
 //    getAll()
-//
-//  Batch API (Priority 7 — Purchase Cost History):
-//    receiveBatch(data)          — creates InventoryBatch, updates Inventory summary
-//    consumeStock(productId, qty) — FIFO batch depletion
-//    getBatches(productId)        — all batches for a product
-//    getAverageCost(productId)    — weighted average cost from active batches
-//    getFIFOCost(productId, qty)  — total cost for qty using FIFO
-//
-//  DORMANT — data layer only, no UI integration yet.
 // ============================================================
 
 const InventoryService = (function () {
   const COLLECTION = 'inventory';
-  const BATCHES_COLLECTION = 'inventoryBatches';
-  const MOVEMENTS_COLLECTION = 'inventoryMovements';
 
-  // ── MOVEMENT TYPES (for audit trail) ────────────────────
-  const MOVEMENT_TYPES = {
-    OPENING:   'opening',
-    PURCHASE:  'purchase',
-    SALE:      'sale',
-    ADJUSTMENT:'adjustment',
-    RETURN:    'return',
-    DAMAGE:    'damage',
-  };
+  // ── CREATE ─────────────────────────────────────────────
+
+  /**
+   * Create a new Inventory record.
+   * If inventory already exists for the product, returns existing record.
+   *
+   * @param {Object} data — Inventory data (productId required)
+   * @returns {Object} Created or existing inventory record
+   */
+  function createInventory(data) {
+    if (!data || !data.productId) {
+      return null;
+    }
+
+    // Check if inventory already exists
+    const existing = getInventory(data.productId, data.variantId);
+    if (existing) {
+      return existing;
+    }
+
+    const newInv = Schema.Inventory({
+      id: 'inv_' + data.productId + '_' + (data.variantId || 'null'),
+      storeId: data.storeId || 'store_001',
+      productId: data.productId,
+      variantId: data.variantId || null,
+      locationId: data.locationId || null,
+      currentStock: data.currentStock || 0,
+      reservedStock: data.reservedStock || 0,
+      availableStock: data.availableStock || 0,
+      damagedStock: data.damagedStock || 0,
+      minimumStock: data.minimumStock || 0,
+      maximumStock: data.maximumStock || null,
+      reorderLevel: data.reorderLevel || null,
+      averageCost: data.averageCost || null,
+      lastCountedAt: data.lastCountedAt || null,
+      lastMovementAt: data.lastMovementAt || null
+    });
+
+    return DBAdapter.write(COLLECTION, newInv.id, newInv);
+  }
 
   // ── GET ────────────────────────────────────────────────
 
+  /**
+   * Get inventory by product ID and optional variant ID.
+   *
+   * @param {string} productId — Product ID
+   * @param {string} [variantId] — Optional variant ID
+   * @returns {Object|null} Inventory record or null
+   */
   function getInventory(productId, variantId) {
     const results = DBAdapter.query(COLLECTION, {
       where: [
@@ -49,364 +79,89 @@ const InventoryService = (function () {
     return results[0] || null;
   }
 
+  /**
+   * Get inventory by product ID (alias for getInventory).
+   *
+   * @param {string} productId — Product ID
+   * @returns {Object|null} Inventory record or null
+   */
+  function getInventoryByProductId(productId) {
+    return getInventory(productId);
+  }
+
+  /**
+   * Get all inventory records.
+   *
+   * @returns {Array<Object>} All inventory records
+   */
   function getAll() {
     return DBAdapter.query(COLLECTION, {});
   }
 
   // ── UPDATE (set arbitrary fields) ──────────────────────
 
+  /**
+   * Update an existing Inventory record.
+   * If inventory doesn't exist, creates a new one.
+   *
+   * @param {string} productId — Product ID
+   * @param {Object} data — Fields to update
+   * @param {string} [variantId] — Optional variant ID
+   * @returns {Object} Updated or created inventory record
+   */
   function updateInventory(productId, data, variantId) {
     const inv = getInventory(productId, variantId);
     if (!inv) {
       // Auto-create if missing
-      const newInv = Schema.Inventory({
-        id: 'inv_' + productId + '_' + (variantId || 'null'),
-        storeId: 'store_001',
+      return createInventory({
         productId: productId,
         variantId: variantId || null,
         ...data
       });
-      return DBAdapter.write(COLLECTION, newInv.id, newInv);
     }
     const updated = { ...inv, ...data, updatedAt: new Date().toISOString() };
     return DBAdapter.write(COLLECTION, inv.id, updated);
   }
 
-  // ── ADJUST (increment/decrement with reason) ───────────
+  // ── DELETE ─────────────────────────────────────────────
 
-  function adjustInventory(productId, delta, reason, variantId) {
+  /**
+   * Delete an Inventory record.
+   *
+   * @param {string} productId — Product ID
+   * @param {string} [variantId] — Optional variant ID
+   * @returns {boolean} True if deleted, false if not found
+   */
+  function deleteInventory(productId, variantId) {
     const inv = getInventory(productId, variantId);
-    const qty = parseInt(delta) || 0;
-    if (!inv && qty <= 0) return null;
+    if (!inv) return false;
 
-    if (!inv) {
-      // Creating new record with opening stock
-      const newInv = Schema.Inventory({
-        id: 'inv_' + productId + '_' + (variantId || 'null'),
-        storeId: 'store_001',
-        productId: productId,
-        variantId: variantId || null,
-        currentStock: Math.max(0, qty),
-        availableStock: Math.max(0, qty),
-      });
-      const saved = DBAdapter.write(COLLECTION, newInv.id, newInv);
-      _recordMovement({
-        type: MOVEMENT_TYPES.OPENING,
-        productId, variantId, quantity: qty, notes: reason || 'Opening stock'
-      });
-      return saved;
-    }
-
-    const newStock = Math.max(0, inv.currentStock + qty);
-    const newDamaged = inv.damagedStock || 0;
-    const updated = DBAdapter.write(COLLECTION, inv.id, {
-      ...inv,
-      currentStock: newStock,
-      availableStock: Math.max(0, newStock - Math.max(0, inv.reservedStock)),
-      lastMovementAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    });
-
-    _recordMovement({
-      type: MOVEMENT_TYPES.ADJUSTMENT,
-      productId, variantId, quantity: qty, notes: reason || 'Manual adjustment'
-    });
-
-    return updated;
+    DBAdapter.delete(COLLECTION, inv.id);
+    return true;
   }
 
-  // ── DAMAGE (move stock to damaged) ─────────────────────
+  // ── EXISTS ─────────────────────────────────────────────
 
-  function damageInventory(productId, qty, variantId) {
-    const inv = getInventory(productId, variantId);
-    if (!inv) return null;
-    const q = Math.max(0, parseInt(qty) || 0);
-    if (q > inv.availableStock) return { success: false, error: 'Insufficient available stock' };
-
-    const updated = DBAdapter.write(COLLECTION, inv.id, {
-      ...inv,
-      currentStock: Math.max(0, inv.currentStock - q),
-      damagedStock: (inv.damagedStock || 0) + q,
-      availableStock: Math.max(0, inv.currentStock - q - Math.max(0, inv.reservedStock)),
-      lastMovementAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    });
-
-    _recordMovement({
-      type: MOVEMENT_TYPES.DAMAGE,
-      productId, variantId, quantity: -q, notes: 'Damaged stock'
-    });
-
-    return updated;
-  }
-
-  // ── RESERVE / RELEASE ─────────────────────────────────
-
-  function reserveStock(productId, qty, orderId, variantId) {
-    const inv = getInventory(productId, variantId);
-    if (!inv) return { success: false, error: 'No inventory record' };
-    const q = parseInt(qty) || 0;
-    if (inv.availableStock < q) {
-      return { success: false, error: 'Insufficient stock', available: inv.availableStock };
-    }
-    const updated = DBAdapter.write(COLLECTION, inv.id, {
-      ...inv,
-      reservedStock: inv.reservedStock + q,
-      availableStock: inv.availableStock - q,
-      updatedAt: new Date().toISOString()
-    });
-    return { success: true, inventory: updated };
-  }
-
-  function releaseStock(productId, qty, orderId, variantId) {
-    const inv = getInventory(productId, variantId);
-    if (!inv) return { success: false, error: 'No inventory record' };
-    const q = parseInt(qty) || 0;
-    const updated = DBAdapter.write(COLLECTION, inv.id, {
-      ...inv,
-      reservedStock: Math.max(0, inv.reservedStock - q),
-      availableStock: inv.currentStock - Math.max(0, inv.reservedStock - q),
-      updatedAt: new Date().toISOString()
-    });
-    return { success: true, inventory: updated };
-  }
-
-  // ── LOW STOCK ─────────────────────────────────────────
-
-  function getLowStock(threshold) {
-    const all = getAll();
-    const t = parseInt(threshold) || 10;
-    return all.filter(inv => {
-      const stock = inv.availableStock != null ? inv.availableStock : inv.currentStock;
-      return stock <= (inv.minimumStock || t);
-    });
-  }
-
-  // ── MOVEMENTS (audit trail) ────────────────────────────
-
-  function _recordMovement(m) {
-    const doc = {
-      id: 'mov_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
-      type: m.type || MOVEMENT_TYPES.ADJUSTMENT,
-      productId: m.productId,
-      variantId: m.variantId || null,
-      quantity: m.quantity,
-      referenceId: m.referenceId || null,
-      notes: m.notes || '',
-      createdAt: new Date().toISOString()
-    };
-    DBAdapter.write(MOVEMENTS_COLLECTION, doc.id, doc);
-  }
-
-  function getMovements(productId, limit) {
-    let results = DBAdapter.query(MOVEMENTS_COLLECTION, {
-      where: [['productId', '==', productId]],
-      orderBy: ['createdAt', 'desc']
-    });
-    if (limit) results = results.slice(0, limit);
-    return results;
-  }
-
-  // ═══════════════════════════════════════════════════════════
-  //  BATCH API  —  Purchase Cost History (Priority 7)
-  //  Each batch remembers its purchase cost.
-  //  Enables FIFO, Average Cost, or Manual Cost without redesign.
-  // ═══════════════════════════════════════════════════════════
-
-  // ── RECEIVE BATCH ──────────────────────────────────────
-  // Creates an InventoryBatch and updates the Inventory summary.
-
-  function receiveBatch(data) {
-    const qty = parseInt(data.quantityReceived) || 0;
-    if (qty <= 0) return { success: false, error: 'Quantity must be > 0' };
-
-    const batch = Schema.InventoryBatch({
-      id: 'bat_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
-      productId: data.productId,
-      variantId: data.variantId || null,
-      supplierId: data.supplierId || null,
-      purchaseId: data.purchaseId || null,
-      purchaseItemId: data.purchaseItemId || null,
-      batchNumber: data.batchNumber || null,
-      quantityReceived: qty,
-      remainingQty: qty,
-      costPrice: parseFloat(data.costPrice) || 0,
-      unit: data.unit || 'piece',
-      receivedAt: data.receivedAt || new Date().toISOString(),
-      expiryDate: data.expiryDate || null,
-      locationId: data.locationId || null,
-      status: 'active'
-    });
-
-    DBAdapter.write(BATCHES_COLLECTION, batch.id, batch);
-
-    // Update Inventory summary
-    _syncInventoryFromBatches(batch.productId, batch.variantId);
-
-    _recordMovement({
-      type: MOVEMENT_TYPES.PURCHASE,
-      productId: batch.productId,
-      variantId: batch.variantId,
-      quantity: qty,
-      referenceId: batch.id,
-      notes: 'Received batch' + (batch.batchNumber ? ' #' + batch.batchNumber : '')
-    });
-
-    return { success: true, batch: batch };
-  }
-
-  // ── CONSUME STOCK (FIFO) ──────────────────────────────
-  // Depletes oldest batches first. Returns total cost consumed.
-
-  function consumeStock(productId, qty, variantId) {
-    const batches = _getActiveBatches(productId, variantId);
-    let remaining = parseInt(qty) || 0;
-    let totalCost = 0;
-    const consumed = [];
-
-    for (const batch of batches) {
-      if (remaining <= 0) break;
-      const take = Math.min(remaining, batch.remainingQty);
-      batch.remainingQty -= take;
-      remaining -= take;
-      totalCost += take * batch.costPrice;
-
-      DBAdapter.write(BATCHES_COLLECTION, batch.id, {
-        ...batch,
-        remainingQty: batch.remainingQty,
-        status: batch.remainingQty <= 0 ? 'depleted' : 'active',
-        updatedAt: new Date().toISOString()
-      });
-
-      consumed.push({ batchId: batch.id, qty: take, costPrice: batch.costPrice });
-    }
-
-    // Update Inventory summary
-    _syncInventoryFromBatches(productId, variantId);
-
-    if (consumed.length > 0) {
-      _recordMovement({
-        type: MOVEMENT_TYPES.SALE,
-        productId, variantId,
-        quantity: -(qty - remaining),
-        notes: 'Consumed ' + (qty - remaining) + ' units'
-      });
-    }
-
-    if (remaining > 0) {
-      return { success: false, error: 'Insufficient batch stock', shortBy: remaining, consumed, totalCost };
-    }
-
-    return { success: true, consumed, totalCost };
-  }
-
-  // ── GET BATCHES ────────────────────────────────────────
-
-  function getBatches(productId, variantId) {
-    const where = [['productId', '==', productId]];
-    if (variantId !== undefined) {
-      where.push(['variantId', '==', variantId || null]);
-    }
-    return DBAdapter.query(BATCHES_COLLECTION, {
-      where: where,
-      orderBy: ['receivedAt', 'asc']  // oldest first for FIFO
-    });
-  }
-
-  function _getActiveBatches(productId, variantId) {
-    return getBatches(productId, variantId).filter(b => b.status === 'active' && b.remainingQty > 0);
-  }
-
-  // ── AVERAGE COST ──────────────────────────────────────
-  // Weighted average across all active batches.
-
-  function getAverageCost(productId, variantId) {
-    const batches = _getActiveBatches(productId, variantId);
-    let totalQty = 0;
-    let totalValue = 0;
-    for (const b of batches) {
-      totalQty += b.remainingQty;
-      totalValue += b.remainingQty * b.costPrice;
-    }
-    return totalQty > 0 ? totalValue / totalQty : null;
-  }
-
-  // ── FIFO COST ─────────────────────────────────────────
-  // Total cost for a given quantity using FIFO (oldest first).
-
-  function getFIFOCost(productId, qty, variantId) {
-    const batches = _getActiveBatches(productId, variantId);
-    let remaining = parseInt(qty) || 0;
-    let totalCost = 0;
-
-    for (const batch of batches) {
-      if (remaining <= 0) break;
-      const take = Math.min(remaining, batch.remainingQty);
-      totalCost += take * batch.costPrice;
-      remaining -= take;
-    }
-
-    return remaining > 0 ? null : totalCost;
-  }
-
-  // ── SYNC INVENTORY FROM BATCHES ────────────────────────
-  // Recalculates Inventory summary from all active batches.
-
-  function _syncInventoryFromBatches(productId, variantId) {
-    const allBatches = getBatches(productId, variantId);
-    const activeBatches = allBatches.filter(b => b.status === 'active' && b.remainingQty > 0);
-
-    let totalStock = 0;
-    let totalValue = 0;
-    for (const b of activeBatches) {
-      totalStock += b.remainingQty;
-      totalValue += b.remainingQty * b.costPrice;
-    }
-
-    const avgCost = totalStock > 0 ? totalValue / totalStock : null;
-
-    const inv = getInventory(productId, variantId);
-    if (inv) {
-      DBAdapter.write(COLLECTION, inv.id, {
-        ...inv,
-        currentStock: totalStock,
-        availableStock: Math.max(0, totalStock - Math.max(0, inv.reservedStock)),
-        averageCost: avgCost,
-        lastMovementAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      });
-    } else if (totalStock > 0) {
-      const newInv = Schema.Inventory({
-        id: 'inv_' + productId + '_' + (variantId || 'null'),
-        storeId: 'store_001',
-        productId: productId,
-        variantId: variantId || null,
-        currentStock: totalStock,
-        availableStock: totalStock,
-        averageCost: avgCost
-      });
-      DBAdapter.write(COLLECTION, newInv.id, newInv);
-    }
+  /**
+   * Check if an Inventory record exists for a product.
+   *
+   * @param {string} productId — Product ID
+   * @param {string} [variantId] — Optional variant ID
+   * @returns {boolean} True if exists, false otherwise
+   */
+  function inventoryExists(productId, variantId) {
+    return getInventory(productId, variantId) !== null;
   }
 
   // ── PUBLIC API ────────────────────────────────────────
   return {
-    MOVEMENT_TYPES,
+    // CRUD APIs
+    createInventory,
     getInventory,
-    getAll,
+    getInventoryByProductId,
     updateInventory,
-    adjustInventory,
-    damageInventory,
-    reserveStock,
-    releaseStock,
-    getLowStock,
-    getMovements,
-
-    // Batch API
-    receiveBatch,
-    consumeStock,
-    getBatches,
-    getAverageCost,
-    getFIFOCost,
+    deleteInventory,
+    inventoryExists,
+    getAll,
   };
 })();

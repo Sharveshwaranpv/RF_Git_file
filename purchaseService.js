@@ -1,233 +1,344 @@
 // ============================================================
-//  PURCHASESERVICE.JS  —  Purchase Domain Service (Phase 1)
-//  DORMANT — prepared for future purchasing module (Phase 5).
-//  Data models defined. CRUD operations ready.
-//  No UI integration. No workflow active.
+//  PURCHASESERVICE.JS  —  Purchase CRUD Service
+//  Purchase represents one purchase transaction from one supplier.
+//
+//  This service is the single gateway for Purchase data access.
+//  Business operations (approval, receipt, totals) belong to
+//  future dedicated services.
+//
+//  Public API:
+//    createPurchase(data)
+//    getPurchase(purchaseId)
+//    updatePurchase(purchaseId, data)
+//    deletePurchase(purchaseId)
+//    purchaseExists(purchaseId)
+//    getAll()
 // ============================================================
 
 const PurchaseService = (function () {
-  // ── CONFIG ────────────────────────────────────────────────
-  const COLLECTION = 'purchases';
-  const ITEMS_COLLECTION = 'purchaseItems';
+  'use strict';
 
-  // ── CRUD: Purchase Headers ────────────────────────────────
+  var COLLECTION = 'purchases';
 
+  // ── Service Access ─────────────────────────────────────
+
+  function _getValidationService() {
+    return typeof ValidationService !== 'undefined' ? ValidationService : null;
+  }
+
+  function _getSanitizationService() {
+    return typeof SanitizationService !== 'undefined' ? SanitizationService : null;
+  }
+
+  function _getAuthService() {
+    return typeof AuthService !== 'undefined' ? AuthService : null;
+  }
+
+  function _getAuditService() {
+    return typeof AuditService !== 'undefined' ? AuditService : null;
+  }
+
+  function _getErrorLogger() {
+    return typeof ErrorLogger !== 'undefined' ? ErrorLogger : null;
+  }
+
+  function _getLogManager() {
+    return typeof LogManager !== 'undefined' ? LogManager : null;
+  }
+
+  // ── Helpers ───────────────────────────────────────────
+
+  function _generateId() {
+    return 'pur_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+  }
+
+  function _timestamp() {
+    return new Date().toISOString();
+  }
+
+  // ── Validation ────────────────────────────────────────
+
+  /**
+   * Validate purchase data for creation.
+   *
+   * @param {Object} data — Purchase data
+   * @returns {Object} Validation result {valid, errors}
+   */
+  function _validateCreate(data) {
+    var vs = _getValidationService();
+    if (!vs) return { valid: true, errors: [] };
+
+    return vs.merge([
+      vs.required(data, 'data'),
+      vs.required(data.supplierId, 'supplierId')
+    ]);
+  }
+
+  /**
+   * Validate purchase data for update.
+   *
+   * @param {Object} data — Update data
+   * @returns {Object} Validation result {valid, errors}
+   */
+  function _validateUpdate(data) {
+    var vs = _getValidationService();
+    if (!vs) return { valid: true, errors: [] };
+
+    var checks = [];
+    if (data.supplierId !== undefined) {
+      checks.push(vs.required(data.supplierId, 'supplierId'));
+    }
+    if (data.status !== undefined) {
+      checks.push(vs.required(data.status, 'status'));
+    }
+    if (data.subtotal !== undefined) {
+      checks.push(vs.nonNegative(data.subtotal, 'subtotal'));
+    }
+    if (data.discountAmount !== undefined) {
+      checks.push(vs.nonNegative(data.discountAmount, 'discountAmount'));
+    }
+    if (data.taxAmount !== undefined) {
+      checks.push(vs.nonNegative(data.taxAmount, 'taxAmount'));
+    }
+    if (data.shippingAmount !== undefined) {
+      checks.push(vs.nonNegative(data.shippingAmount, 'shippingAmount'));
+    }
+    if (data.otherCharges !== undefined) {
+      checks.push(vs.nonNegative(data.otherCharges, 'otherCharges'));
+    }
+    if (data.grandTotal !== undefined) {
+      checks.push(vs.nonNegative(data.grandTotal, 'grandTotal'));
+    }
+
+    return checks.length > 0 ? vs.merge(checks) : { valid: true, errors: [] };
+  }
+
+  // ── Sanitization ──────────────────────────────────────
+
+  /**
+   * Sanitize purchase data.
+   *
+   * @param {Object} data — Raw purchase data
+   * @returns {Object} Sanitized data
+   */
+  function _sanitize(data) {
+    var ss = _getSanitizationService();
+    if (!ss) return data;
+
+    var sanitized = {};
+
+    if (data.id !== undefined) sanitized.id = ss.trim(data.id);
+    if (data.purchaseNumber !== undefined) sanitized.purchaseNumber = ss.trim(data.purchaseNumber);
+    if (data.supplierId !== undefined) sanitized.supplierId = ss.trim(data.supplierId);
+    if (data.status !== undefined) sanitized.status = ss.trim(data.status);
+    if (data.purchaseDate !== undefined) sanitized.purchaseDate = data.purchaseDate;
+    if (data.expectedDeliveryDate !== undefined) sanitized.expectedDeliveryDate = data.expectedDeliveryDate;
+    if (data.receivedDate !== undefined) sanitized.receivedDate = data.receivedDate;
+    if (data.subtotal !== undefined) sanitized.subtotal = ss.toNumber(data.subtotal);
+    if (data.discountAmount !== undefined) sanitized.discountAmount = ss.toNumber(data.discountAmount);
+    if (data.taxAmount !== undefined) sanitized.taxAmount = ss.toNumber(data.taxAmount);
+    if (data.shippingAmount !== undefined) sanitized.shippingAmount = ss.toNumber(data.shippingAmount);
+    if (data.otherCharges !== undefined) sanitized.otherCharges = ss.toNumber(data.otherCharges);
+    if (data.grandTotal !== undefined) sanitized.grandTotal = ss.toNumber(data.grandTotal);
+    if (data.notes !== undefined) sanitized.notes = ss.trim(data.notes);
+    if (data.createdBy !== undefined) sanitized.createdBy = ss.trim(data.createdBy);
+    if (data.approvedBy !== undefined) sanitized.approvedBy = ss.trim(data.approvedBy);
+    if (data.approvedAt !== undefined) sanitized.approvedAt = data.approvedAt;
+
+    return sanitized;
+  }
+
+  // ── Audit ─────────────────────────────────────────────
+
+  /**
+   * Log an audit entry for purchase operations.
+   *
+   * @param {string} action — Audit action
+   * @param {string} purchaseId — Purchase ID
+   * @param {Object} before — Previous state
+   * @param {Object} after — New state
+   * @param {Object} metadata — Additional metadata
+   */
+  function _audit(action, purchaseId, before, after, metadata) {
+    var audit = _getAuditService();
+    if (audit) {
+      audit.log(action, 'purchase', purchaseId, before, after, metadata);
+    }
+  }
+
+  // ── CREATE ────────────────────────────────────────────
+
+  /**
+   * Create a new Purchase record.
+   *
+   * @param {Object} data — Purchase data (supplierId required)
+   * @returns {Object|null} Created purchase or null
+   */
   function createPurchase(data) {
-    data = data || {};
-    const purchase = Schema.Purchase({
-      id: 'pur_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
-      storeId: data.storeId || 'store_001',
-      supplierId: data.supplierId || null,
-      invoiceNumber: data.invoiceNumber || null,
-      purchaseDate: data.purchaseDate || new Date().toISOString(),
-      status: data.status || 'draft',
-      totalAmount: 0,
-      totalItems: 0,
-      notes: data.notes || '',
-      createdBy: data.createdBy || null
+    // Validate
+    var validation = _validateCreate(data);
+    if (!validation.valid) {
+      var el = _getErrorLogger();
+      if (el) el.warning('Purchase validation failed', { module: 'PurchaseService', errors: validation.errors });
+      return null;
+    }
+
+    // Sanitize
+    var sanitized = _sanitize(data);
+
+    // Create purchase
+    var purchase = Schema.Purchase({
+      id: sanitized.id || _generateId(),
+      purchaseNumber: sanitized.purchaseNumber || null,
+      supplierId: sanitized.supplierId,
+      status: sanitized.status || 'draft',
+      purchaseDate: sanitized.purchaseDate || _timestamp(),
+      expectedDeliveryDate: sanitized.expectedDeliveryDate || null,
+      receivedDate: sanitized.receivedDate || null,
+      subtotal: sanitized.subtotal || 0,
+      discountAmount: sanitized.discountAmount || 0,
+      taxAmount: sanitized.taxAmount || 0,
+      shippingAmount: sanitized.shippingAmount || 0,
+      otherCharges: sanitized.otherCharges || 0,
+      grandTotal: sanitized.grandTotal || 0,
+      notes: sanitized.notes || '',
+      createdBy: sanitized.createdBy || null,
+      approvedBy: sanitized.approvedBy || null,
+      approvedAt: sanitized.approvedAt || null
     });
 
-    DBAdapter.write(COLLECTION, purchase.id, purchase);
-    return purchase;
+    // Persist
+    var created = DBAdapter.write(COLLECTION, purchase.id, purchase);
+
+    // Audit
+    _audit('purchase_created', purchase.id, null, purchase);
+
+    return created;
   }
 
-  function getPurchase(id) {
-    return DBAdapter.read(COLLECTION, id);
+  // ── GET ───────────────────────────────────────────────
+
+  /**
+   * Get a purchase by ID.
+   *
+   * @param {string} purchaseId — Purchase ID
+   * @returns {Object|null} Purchase record or null
+   */
+  function getPurchase(purchaseId) {
+    if (!purchaseId) return null;
+
+    var results = DBAdapter.query(COLLECTION, {
+      where: [['id', '==', purchaseId]]
+    });
+
+    return results[0] || null;
   }
 
-  function getPurchases(filters) {
-    filters = filters || {};
-    const queryFilters = {};
-    if (filters.supplierId) {
-      queryFilters.where = queryFilters.where || [];
-      queryFilters.where.push(['supplierId', '==', filters.supplierId]);
-    }
-    if (filters.status) {
-      queryFilters.where = queryFilters.where || [];
-      queryFilters.where.push(['status', '==', filters.status]);
-    }
-    if (filters.storeId) {
-      queryFilters.where = queryFilters.where || [];
-      queryFilters.where.push(['storeId', '==', filters.storeId]);
-    }
-    queryFilters.orderBy = ['purchaseDate', 'desc'];
-
-    return DBAdapter.query(COLLECTION, queryFilters);
+  /**
+   * Get all purchases.
+   *
+   * @returns {Array<Object>} All purchase records
+   */
+  function getAll() {
+    return DBAdapter.query(COLLECTION, {});
   }
 
-  function updatePurchase(id, updates) {
-    const existing = getPurchase(id);
+  // ── UPDATE ────────────────────────────────────────────
+
+  /**
+   * Update an existing Purchase record.
+   *
+   * @param {string} purchaseId — Purchase ID
+   * @param {Object} data — Fields to update
+   * @returns {Object|null} Updated purchase or null
+   */
+  function updatePurchase(purchaseId, data) {
+    if (!purchaseId || !data) return null;
+
+    // Get existing
+    var existing = getPurchase(purchaseId);
+    if (!existing) {
+      var el = _getErrorLogger();
+      if (el) el.warning('Purchase not found for update', { module: 'PurchaseService', purchaseId: purchaseId });
+      return null;
+    }
+
+    // Validate
+    var validation = _validateUpdate(data);
+    if (!validation.valid) {
+      var el2 = _getErrorLogger();
+      if (el2) el2.warning('Purchase update validation failed', { module: 'PurchaseService', errors: validation.errors });
+      return null;
+    }
+
+    // Sanitize
+    var sanitized = _sanitize(data);
+
+    // Apply updates
+    var updated = Object.assign({}, existing, sanitized, {
+      updatedAt: _timestamp()
+    });
+
+    // Persist
+    var persisted = DBAdapter.write(COLLECTION, purchaseId, updated);
+
+    // Audit
+    _audit('purchase_updated', purchaseId, existing, persisted);
+
+    return persisted;
+  }
+
+  // ── DELETE (soft) ─────────────────────────────────────
+
+  /**
+   * Soft delete a Purchase record.
+   * Sets status to 'cancelled' and updatedAt timestamp.
+   *
+   * @param {string} purchaseId — Purchase ID
+   * @returns {Object|null} Updated purchase or null
+   */
+  function deletePurchase(purchaseId) {
+    if (!purchaseId) return null;
+
+    // Get existing
+    var existing = getPurchase(purchaseId);
     if (!existing) return null;
 
-    const updated = {
-      ...existing,
-      ...updates,
-      updatedAt: new Date().toISOString()
-    };
-
-    DBAdapter.write(COLLECTION, id, updated);
-    return updated;
-  }
-
-  function deletePurchase(id) {
-    return updatePurchase(id, { status: 'cancelled' });
-  }
-
-  // ── CRUD: Purchase Items ──────────────────────────────────
-
-  function addPurchaseItem(purchaseId, itemData) {
-    itemData = itemData || {};
-    const item = Schema.PurchaseItem({
-      id: 'pi_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
-      purchaseId: purchaseId,
-      productId: itemData.productId,
-      variantId: itemData.variantId || null,
-      quantity: itemData.quantity || 0,
-      unit: itemData.unit || 'piece',
-      unitPrice: itemData.unitPrice || 0,
-      totalPrice: (itemData.quantity || 0) * (itemData.unitPrice || 0),
-      batchNumber: itemData.batchNumber || null,
-      expiryDate: itemData.expiryDate || null,
-      receivedQuantity: 0,
-      receivedAt: null
+    // Soft delete
+    var updated = Object.assign({}, existing, {
+      status: 'cancelled',
+      updatedAt: _timestamp()
     });
 
-    DBAdapter.write(ITEMS_COLLECTION, item.id, item);
-    _recalculatePurchaseTotals(purchaseId);
-    return item;
+    // Persist
+    var persisted = DBAdapter.write(COLLECTION, purchaseId, updated);
+
+    // Audit
+    _audit('purchase_deleted', purchaseId, existing, persisted);
+
+    return persisted;
   }
 
-  function getPurchaseItems(purchaseId) {
-    return DBAdapter.query(ITEMS_COLLECTION, {
-      where: [['purchaseId', '==', purchaseId]]
-    });
+  // ── EXISTS ────────────────────────────────────────────
+
+  /**
+   * Check if a purchase exists.
+   *
+   * @param {string} purchaseId — Purchase ID
+   * @returns {boolean} True if exists
+   */
+  function purchaseExists(purchaseId) {
+    return getPurchase(purchaseId) !== null;
   }
 
-  function updatePurchaseItem(id, updates) {
-    const existing = DBAdapter.read(ITEMS_COLLECTION, id);
-    if (!existing) return null;
+  // ── Public API ────────────────────────────────────────
 
-    const updated = {
-      ...existing,
-      ...updates,
-      totalPrice: (updates.quantity || existing.quantity) * (updates.unitPrice || existing.unitPrice)
-    };
-
-    DBAdapter.write(ITEMS_COLLECTION, id, updated);
-    _recalculatePurchaseTotals(existing.purchaseId);
-    return updated;
-  }
-
-  function removePurchaseItem(id) {
-    const existing = DBAdapter.read(ITEMS_COLLECTION, id);
-    if (!existing) return false;
-
-    DBAdapter.remove(ITEMS_COLLECTION, id);
-    _recalculatePurchaseTotals(existing.purchaseId);
-    return true;
-  }
-
-  // ── RECEIVING / GRN ─────────────────────────────────────
-  // When items are received, create InventoryBatch for each line item.
-
-  function receiveItems(purchaseId, receivedItems) {
-    const purchase = getPurchase(purchaseId);
-    if (!purchase) return { success: false, error: 'Purchase not found' };
-
-    const results = [];
-
-    for (const rec of receivedItems) {
-      const item = DBAdapter.read(ITEMS_COLLECTION, rec.itemId);
-      if (!item) continue;
-
-      // Create InventoryBatch for this received item
-      let batchResult = null;
-      if (rec.receivedQuantity > 0 && typeof InventoryService !== 'undefined') {
-        batchResult = InventoryService.receiveBatch({
-          productId: item.productId,
-          variantId: item.variantId,
-          supplierId: purchase.supplierId,
-          purchaseId: purchaseId,
-          purchaseItemId: item.id,
-          batchNumber: item.batchNumber || null,
-          quantityReceived: rec.receivedQuantity,
-          costPrice: item.unitPrice,
-          unit: item.unit,
-          expiryDate: item.expiryDate || null
-        });
-      }
-
-      // Update PurchaseItem with received info + batch link
-      DBAdapter.write(ITEMS_COLLECTION, rec.itemId, {
-        ...item,
-        receivedQuantity: rec.receivedQuantity,
-        receivedAt: new Date().toISOString(),
-        inventoryBatchId: batchResult && batchResult.batch ? batchResult.batch.id : null
-      });
-
-      results.push({ itemId: item.id, batch: batchResult ? batchResult.batch : null });
-    }
-
-    // Check if all items fully received
-    const items = getPurchaseItems(purchaseId);
-    const allReceived = items.every(function(i) { return i.receivedQuantity >= i.quantity; });
-    if (allReceived) {
-      updatePurchase(purchaseId, { status: 'received' });
-    }
-
-    return { success: true, results: results };
-  }
-
-  // ── INTERNAL ──────────────────────────────────────────────
-
-  function _recalculatePurchaseTotals(purchaseId) {
-    const items = getPurchaseItems(purchaseId);
-    const totalAmount = items.reduce(function(sum, i) { return sum + (i.totalPrice || 0); }, 0);
-    const totalItems = items.length;
-    updatePurchase(purchaseId, { totalAmount: totalAmount, totalItems: totalItems });
-  }
-
-  // ── ANALYTICS ─────────────────────────────────────────────
-
-  function getPurchaseHistory(productId, options) {
-    options = options || {};
-    const items = DBAdapter.query(ITEMS_COLLECTION, {
-      where: [['productId', '==', productId]],
-      orderBy: ['createdAt', 'desc']
-    });
-    if (options.limit) {
-      return items.slice(0, options.limit);
-    }
-    return items;
-  }
-
-  function getAveragePurchasePrice(productId, variantId) {
-    const items = getPurchaseHistory(productId);
-    const relevant = variantId
-      ? items.filter(function(i) { return i.variantId === variantId && i.receivedQuantity > 0; })
-      : items.filter(function(i) { return i.receivedQuantity > 0; });
-
-    if (!relevant.length) return null;
-
-    const totalCost = relevant.reduce(function(sum, i) { return sum + (i.unitPrice * i.receivedQuantity); }, 0);
-    const totalQty = relevant.reduce(function(sum, i) { return sum + i.receivedQuantity; }, 0);
-
-    return totalQty > 0 ? totalCost / totalQty : null;
-  }
-
-  // ── PUBLIC API ────────────────────────────────────────────
   return {
-    createPurchase,
-    getPurchase,
-    getPurchases,
-    updatePurchase,
-    deletePurchase,
-    addPurchaseItem,
-    getPurchaseItems,
-    updatePurchaseItem,
-    removePurchaseItem,
-    receiveItems,
-    getPurchaseHistory,
-    getAveragePurchasePrice
+    createPurchase: createPurchase,
+    getPurchase: getPurchase,
+    updatePurchase: updatePurchase,
+    deletePurchase: deletePurchase,
+    purchaseExists: purchaseExists,
+    getAll: getAll
   };
 })();

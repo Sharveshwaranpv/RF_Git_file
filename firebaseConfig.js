@@ -62,7 +62,8 @@ const FirebaseConfig = (() => {
   }
 
   function getDb() { return _db; }
+  function getAuth() { return (typeof firebase !== 'undefined' && firebase.auth) ? firebase.auth() : null; }
   function isAvailable() { return _available; }
 
-  return { init, getDb, isAvailable };
+  return { init, getDb, getAuth, isAvailable };
 })();

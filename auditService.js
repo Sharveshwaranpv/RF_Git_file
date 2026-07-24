@@ -1,8 +1,11 @@
 // ============================================================
-//  AUDITSERVICE.JS  —  Audit Logging Service (DORMANT)
+//  AUDITSERVICE.JS  —  Audit Logging Service
 //
 //  Every important action creates a log entry.
 //  Reports will later read these logs.
+//
+//  Forwards entries to LogManager for persistence.
+//  AuditService remains generic — no entity-specific methods.
 //
 //  Log Types:
 //    sale              — item added/removed from order
@@ -11,6 +14,10 @@
 //    price_change      — unit price updated
 //    order_status      — order lifecycle change
 //    user_action       — generic user action
+//    product_created   — product created
+//    product_updated   — product updated
+//    product_deleted   — product soft-deleted
+//    product_restored  — product restored
 //    suggestion_approve — AI suggestion approved
 //    suggestion_reject  — AI suggestion rejected
 //
@@ -19,12 +26,15 @@
 // ============================================================
 
 const AuditService = (function () {
-  const COLLECTION = 'auditLogs';
+  var AUDIT_ACTIONS = Schema.AUDIT_ACTIONS;
+
+  // ── LOGMANAGER REFERENCE ───────────────────────────────
+  var _logManager = null;
 
   // ── LOG ───────────────────────────────────────────────
 
   function log(action, entityType, entityId, before, after, metadata, userId) {
-    const entry = Schema.AuditLog({
+    var entry = Schema.AuditLog({
       id: 'aud_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
       action: action,
       entityType: entityType || null,
@@ -35,7 +45,11 @@ const AuditService = (function () {
       metadata: metadata || {}
     });
 
-    DBAdapter.write(COLLECTION, entry.id, entry);
+    // Forward to LogManager for persistence
+    if (_logManager) {
+      _logManager.storeAudit(entry);
+    }
+
     return entry;
   }
 
@@ -107,54 +121,42 @@ const AuditService = (function () {
     );
   }
 
+  // ── LOGMANAGER REGISTRATION ───────────────────────────
+
+  function setLogManager(manager) {
+    _logManager = manager;
+  }
+
   // ── QUERY ─────────────────────────────────────────────
 
   function getLogs(filters) {
-    filters = filters || {};
-    const where = [];
-    if (filters.action) {
-      where.push(['action', '==', filters.action]);
-    }
-    if (filters.entityType) {
-      where.push(['entityType', '==', filters.entityType]);
-    }
-    if (filters.entityId) {
-      where.push(['entityId', '==', filters.entityId]);
-    }
-    return DBAdapter.query(COLLECTION, {
-      where: where,
-      orderBy: ['createdAt', 'desc']
-    });
+    if (_logManager) return _logManager.getAuditLogs(filters);
+
+    // Fallback: empty array when LogManager unavailable
+    return [];
   }
 
   function getLogsForEntity(entityType, entityId) {
-    return DBAdapter.query(COLLECTION, {
-      where: [
-        ['entityType', '==', entityType],
-        ['entityId', '==', entityId]
-      ],
-      orderBy: ['createdAt', 'desc']
-    });
+    return getLogs({ entityType: entityType, entityId: entityId });
   }
 
   function getRecentLogs(limit) {
-    const results = DBAdapter.query(COLLECTION, {
-      orderBy: ['createdAt', 'desc']
-    });
-    return limit ? results.slice(0, limit) : results;
+    if (_logManager) return _logManager.getRecentAuditLogs(limit);
+    return [];
   }
 
   // ── PUBLIC API ────────────────────────────────────────
   return {
-    log,
-    logSale,
-    logPurchase,
-    logStockMovement,
-    logPriceChange,
-    logOrderStatus,
-    logUserAction,
-    getLogs,
-    getLogsForEntity,
-    getRecentLogs,
+    log:              log,
+    logSale:          logSale,
+    logPurchase:      logPurchase,
+    logStockMovement: logStockMovement,
+    logPriceChange:   logPriceChange,
+    logOrderStatus:   logOrderStatus,
+    logUserAction:    logUserAction,
+    setLogManager:    setLogManager,
+    getLogs:          getLogs,
+    getLogsForEntity: getLogsForEntity,
+    getRecentLogs:    getRecentLogs,
   };
 })();

@@ -229,8 +229,14 @@ const Schema = (function () {
   // Inventory owns stock. Products never own stock.
   // One Inventory record per product (+ optional variant + location).
   // averageCost is derived from batches — weighted average of remaining stock.
+  //
+  // Inventory Status (calculated, not stored):
+  //   IN_STOCK     — currentStock > minimumStock
+  //   LOW_STOCK    — currentStock <= minimumStock and currentStock > 0
+  //   OUT_OF_STOCK — currentStock = 0
+  //   OVERSTOCK    — currentStock > maximumStock (if maximumStock set)
 
-  function Inventory({ id, storeId, productId, variantId = null, locationId = null, currentStock = 0, reservedStock = 0, availableStock = 0, damagedStock = 0, minimumStock = 0, averageCost = null, avgCostPrice = null, lastCountedAt = null, lastMovementAt = null, createdAt, updatedAt }) {
+  function Inventory({ id, storeId, productId, variantId = null, locationId = null, currentStock = 0, reservedStock = 0, availableStock = 0, damagedStock = 0, minimumStock = 0, maximumStock = null, reorderLevel = null, averageCost = null, avgCostPrice = null, lastCountedAt = null, lastMovementAt = null, createdAt, updatedAt }) {
     // Derive available from current - reserved
     const derived = currentStock - Math.max(0, reservedStock);
     return {
@@ -240,6 +246,8 @@ const Schema = (function () {
       availableStock: availableStock || Math.max(0, derived),
       damagedStock,
       minimumStock,
+      maximumStock,
+      reorderLevel,
       averageCost: averageCost || avgCostPrice || null,
       avgCostPrice: avgCostPrice || null, // legacy compat
       lastCountedAt,
@@ -278,34 +286,52 @@ const Schema = (function () {
 
   // ── Purchase ───────────────────────────────────────────
   // Architecture: Supplier → Purchase → PurchaseItem → InventoryBatch → Product
-  // DORMANT — CRUD only, not connected to Inventory yet.
+  // Represents one purchase transaction from one supplier.
+  // Purchase Items are separate records (not embedded).
 
-  function Purchase({ id, storeId, supplierId, invoiceNumber = null, purchaseDate, status = 'draft', totalAmount = 0, totalItems = 0, notes = '', createdBy = null, createdAt, updatedAt }) {
+  function Purchase({ id, purchaseNumber = null, supplierId, status = 'draft', purchaseDate, expectedDeliveryDate = null, receivedDate = null, subtotal = 0, discountAmount = 0, taxAmount = 0, shippingAmount = 0, otherCharges = 0, grandTotal = 0, notes = '', createdBy = null, approvedBy = null, approvedAt = null, createdAt, updatedAt }) {
     return {
-      id, storeId, supplierId, invoiceNumber,
+      id,
+      purchaseNumber,
+      supplierId,
+      status: status || 'draft',
       purchaseDate: purchaseDate || Timestamp(),
-      status,
-      totalAmount,
-      totalItems,
+      expectedDeliveryDate,
+      receivedDate,
+      subtotal,
+      discountAmount,
+      taxAmount,
+      shippingAmount,
+      otherCharges,
+      grandTotal,
       notes,
       createdBy,
+      approvedBy,
+      approvedAt,
       createdAt: createdAt || Timestamp(),
       updatedAt: updatedAt || Timestamp()
     };
   }
 
-  // ── Purchase Item (DORMANT) ───────────────────────────────
-  // Links to InventoryBatch on receive — one PurchaseItem → one InventoryBatch.
+  // ── Purchase Item ─────────────────────────────────────
+  // Each Purchase Item represents one product line within a Purchase.
+  // Purchase Items are stored independently and linked to parent Purchase.
+  // Architecture: Purchase → PurchaseItem → InventoryBatch → Product
 
-  function PurchaseItem({ id, purchaseId, productId, variantId = null, quantity = 0, unit = 'piece', unitPrice = 0, totalPrice = 0, batchNumber = null, expiryDate = null, receivedQuantity = 0, receivedAt = null, inventoryBatchId = null, createdAt }) {
+  function PurchaseItem({ id, purchaseId, productId, variantId = null, description = '', orderedQuantity = 0, receivedQuantity = 0, remainingQuantity = 0, unitCost = 0, discountAmount = 0, taxAmount = 0, lineTotal = 0, notes = '', createdAt, updatedAt }) {
     return {
       id, purchaseId, productId, variantId,
-      quantity, unit, unitPrice, totalPrice,
-      batchNumber, expiryDate,
+      description,
+      orderedQuantity,
       receivedQuantity,
-      receivedAt,
-      inventoryBatchId,
-      createdAt: createdAt || Timestamp()
+      remainingQuantity: remainingQuantity || orderedQuantity,
+      unitCost,
+      discountAmount,
+      taxAmount,
+      lineTotal,
+      notes,
+      createdAt: createdAt || Timestamp(),
+      updatedAt: updatedAt || Timestamp()
     };
   }
 
@@ -315,9 +341,9 @@ const Schema = (function () {
   // Never store supplier inside Product permanently.
   // DORMANT — implementation waits until Supplier module begins.
 
-  function Supplier({ id, name, contactPerson = null, phone = null, email = null, address = {}, gstNumber = null, paymentTerms = null, isActive = true, createdAt, updatedAt }) {
+  function Supplier({ id, name, contactPerson = null, phone = null, email = null, address = {}, gstNumber = null, paymentTerms = null, isActive = true, isPreferred = false, createdAt, updatedAt }) {
     return {
-      id, name, contactPerson, phone, email, address, gstNumber, paymentTerms, isActive,
+      id, name, contactPerson, phone, email, address, gstNumber, paymentTerms, isActive, isPreferred,
       createdAt: createdAt || Timestamp(),
       updatedAt: updatedAt || Timestamp()
     };
@@ -421,6 +447,16 @@ const Schema = (function () {
     PRICE_CHANGE:      'price_change',
     ORDER_STATUS:      'order_status',
     USER_ACTION:       'user_action',
+    PRODUCT_CREATED:   'product_created',
+    PRODUCT_UPDATED:   'product_updated',
+    PRODUCT_DELETED:   'product_deleted',
+    PRODUCT_RESTORED:  'product_restored',
+    CATEGORY_CREATED:  'category_created',
+    CATEGORY_UPDATED:  'category_updated',
+    CATEGORY_DELETED:  'category_deleted',
+    CATEGORY_RESTORED: 'category_restored',
+    CATEGORY_ACTIVATED:  'category_activated',
+    CATEGORY_DEACTIVATED:'category_deactivated',
     SUGGESTION_APPROVE:'suggestion_approve',
     SUGGESTION_REJECT: 'suggestion_reject',
   };
@@ -453,6 +489,19 @@ const Schema = (function () {
     };
   }
 
+  // ── Purchase Status ────────────────────────────────────
+  // Centralized Purchase Status constants.
+  // Reused by future Purchase modules.
+
+  const PURCHASE_STATUS = {
+    DRAFT: 'draft',
+    PENDING: 'pending',
+    APPROVED: 'approved',
+    PARTIALLY_RECEIVED: 'partially_received',
+    RECEIVED: 'received',
+    CANCELLED: 'cancelled'
+  };
+
   // ── PUBLIC API ────────────────────────────────────────────
   return {
     Category,
@@ -483,10 +532,12 @@ const Schema = (function () {
     MEASUREMENT_TYPES,
     UNIT_DEFAULTS,
 
+    // Purchase Status
+    PURCHASE_STATUS,
+
     // Enums for reference
-    PURCHASE_STATUS: ['draft', 'ordered', 'received', 'cancelled'],
     ORDER_STATUS: ['pending', 'picking', 'completed', 'cancelled'],
-    USER_ROLES: ['admin', 'manager', 'picker', 'cashier'],
+    USER_ROLES: ['admin', 'staff', 'manager', 'picker', 'cashier'],
     CUSTOMER_TYPES: ['walk_in', 'regular', 'contractor'],
     LOCATION_TYPES: ['rack', 'shelf', 'floor_zone', 'warehouse', 'bin'],
   };

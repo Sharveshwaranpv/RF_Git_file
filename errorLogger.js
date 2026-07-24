@@ -2,18 +2,23 @@
 //  ERRORLOGGER.JS  —  Centralized Error Logging Infrastructure
 //  Single source of truth for technical error recording.
 //  NOT an Audit Log — technical errors only.
+//
+//  Forwards entries to LogManager for persistence.
+//  Retains in-memory buffer as fallback when LogManager unavailable.
 // ============================================================
 
 const ErrorLogger = (function () {
   'use strict';
 
-  // ── IN-MEMORY BUFFER ──────────────────────────────────────
-  // Retains recent logs for future transport integration.
-  const _buffer = [];
-  const _MAX_BUFFER = 500;
+  // ── IN-MEMORY BUFFER (fallback when LogManager unavailable) ──
+  var _buffer = [];
+  var _MAX_BUFFER = 500;
+
+  // ── LOGMANAGER REFERENCE ──────────────────────────────────
+  var _logManager = null;
 
   // ── SEVERITY LEVELS ───────────────────────────────────────
-  const SEVERITY = {
+  var SEVERITY = {
     INFO:     'info',
     WARNING:  'warning',
     ERROR:    'error',
@@ -21,7 +26,7 @@ const ErrorLogger = (function () {
   };
 
   // Maps severity → console method
-  const _consoleMap = {
+  var _consoleMap = {
     info:     'info',
     warning:  'warn',
     error:    'error',
@@ -35,7 +40,8 @@ const ErrorLogger = (function () {
   }
 
   function _buildEntry(severity, message, context) {
-    const entry = {
+    var entry = {
+      id:        'err_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
       timestamp: _timestamp(),
       severity:  severity,
       message:   String(message || ''),
@@ -49,9 +55,9 @@ const ErrorLogger = (function () {
 
   function _captureStack() {
     try {
-      const err = new Error();
+      var err = new Error();
       // Remove "Error" header and the two ErrorLogger frames
-      const lines = (err.stack || '').split('\n').slice(3);
+      var lines = (err.stack || '').split('\n').slice(3);
       return lines.join('\n').trim() || '';
     } catch (_) {
       return '';
@@ -61,32 +67,33 @@ const ErrorLogger = (function () {
   function _cleanContext(ctx) {
     if (!ctx || typeof ctx !== 'object') return undefined;
     // Strip internal fields that were promoted to top-level
-    const clean = {};
-    const skip = new Set(['stack', 'module', 'fn']);
-    for (const key of Object.keys(ctx)) {
-      if (!skip.has(key)) clean[key] = ctx[key];
+    var clean = {};
+    var skip = new Set(['stack', 'module', 'fn']);
+    for (var key in ctx) {
+      if (Object.prototype.hasOwnProperty.call(ctx, key) && !skip.has(key)) {
+        clean[key] = ctx[key];
+      }
     }
     return Object.keys(clean).length > 0 ? clean : undefined;
   }
 
   function _formatConsole(entry) {
-    const parts = [];
-    parts.push(`[${entry.severity.toUpperCase()}]`);
-    parts.push(`Time: ${entry.timestamp}`);
-    if (entry.module)   parts.push(`Module: ${entry.module}`);
-    if (entry.function) parts.push(`Function: ${entry.function}`);
-    parts.push(`Message: ${entry.message}`);
-    if (entry.context)  parts.push(`Context: ${JSON.stringify(entry.context)}`);
-    if (entry.stack)    parts.push(`Stack: ${entry.stack}`);
+    var parts = [];
+    parts.push('[' + entry.severity.toUpperCase() + ']');
+    parts.push('Time: ' + entry.timestamp);
+    if (entry.module)   parts.push('Module: ' + entry.module);
+    if (entry.function) parts.push('Function: ' + entry.function);
+    parts.push('Message: ' + entry.message);
+    if (entry.context)  parts.push('Context: ' + JSON.stringify(entry.context));
+    if (entry.stack)    parts.push('Stack: ' + entry.stack);
     return parts.join('\n');
   }
 
   // ── TRANSPORT ─────────────────────────────────────────────
-  // Swap this single function to redirect all logs to an
-  // external service (Crashlytics, Sentry, LogRocket, etc.)
+  // Outputs to console. LogManager handles persistence separately.
   function _transport(entry) {
     try {
-      const method = _consoleMap[entry.severity] || 'log';
+      var method = _consoleMap[entry.severity] || 'log';
       console[method](_formatConsole(entry));
     } catch (_) {
       // Never crash the application
@@ -95,11 +102,33 @@ const ErrorLogger = (function () {
 
   function _record(entry) {
     try {
-      _buffer.push(entry);
-      if (_buffer.length > _MAX_BUFFER) _buffer.shift();
+      // Always output to console
       _transport(entry);
+
+      // Forward to LogManager for persistence
+      if (_logManager) {
+        _logManager.storeError(entry);
+      } else {
+        // Fallback: keep in local buffer until LogManager is available
+        _buffer.push(entry);
+        if (_buffer.length > _MAX_BUFFER) _buffer.shift();
+      }
     } catch (_) {
       // Never crash the application
+    }
+  }
+
+  // ── LOGMANAGER REGISTRATION ───────────────────────────────
+
+  function setLogManager(manager) {
+    _logManager = manager;
+
+    // Flush any buffered entries to LogManager
+    if (_logManager && _buffer.length > 0) {
+      for (var i = 0; i < _buffer.length; i++) {
+        _logManager.storeError(_buffer[i]);
+      }
+      _buffer.length = 0;
     }
   }
 
@@ -122,21 +151,24 @@ const ErrorLogger = (function () {
   }
 
   function getLogs() {
+    if (_logManager) return _logManager.getErrorLogs();
     return _buffer.slice();
   }
 
   function clearLogs() {
     _buffer.length = 0;
+    if (_logManager) _logManager.clearErrorLogs();
   }
 
   // ── PUBLIC INTERFACE ──────────────────────────────────────
   return {
-    info,
-    warn,
-    error,
-    critical,
-    getLogs,
-    clearLogs,
-    SEVERITY
+    info:        info,
+    warn:        warn,
+    error:       error,
+    critical:    critical,
+    getLogs:     getLogs,
+    clearLogs:   clearLogs,
+    setLogManager: setLogManager,
+    SEVERITY:    SEVERITY
   };
 })();
