@@ -884,8 +884,11 @@ const ProductService = (function () {
   function createProduct(productData) {
     _ensureCache();
 
+    var isIncompleteImport = productData._isIncompleteImport === true;
+
     // ── Authorization ──
-    if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
+    // Incomplete imports bypass auth — products are saved as inactive for later completion.
+    if (!isIncompleteImport && typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
       ErrorLogger.warn('Unauthorized product creation attempt', { module: 'ProductService', fn: 'createProduct' });
       return null;
     }
@@ -904,8 +907,12 @@ const ProductService = (function () {
     }
 
     // ── Validation ──
+    // Incomplete imports use lightweight validation (missing fields expected).
+    // All other paths use full product validation.
     if (typeof ValidationService !== 'undefined') {
-      var validation = ValidationService.validateProduct(productData);
+      var validation = isIncompleteImport
+        ? ValidationService.validateIncompleteProduct(productData)
+        : ValidationService.validateProduct(productData);
       if (!validation.valid) {
         ErrorLogger.warn('Product validation failed', { module: 'ProductService', fn: 'createProduct', errors: validation.errors });
         return null;

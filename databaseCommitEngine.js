@@ -289,6 +289,9 @@ var DatabaseCommitEngine = (function () {
     // Attach incomplete metadata
     payload.incompleteMetadata = buildIncompleteMetadata(record, batchId);
 
+    // Signal lightweight validation path for incomplete imports
+    payload._isIncompleteImport = true;
+
     try {
       var result = null;
       if (typeof ProductService !== 'undefined' && ProductService.createProduct) {

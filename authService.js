@@ -10,7 +10,8 @@ const AuthService = (function () {
   // ── ROLE DEFINITIONS ────────────────────────────────────
   const ROLES = {
     ADMIN: 'admin',
-    STAFF: 'staff'
+    STAFF: 'staff',
+    DEMO:  'demo'
   };
 
   // ── PERMISSION MATRIX ───────────────────────────────────
@@ -33,6 +34,13 @@ const AuthService = (function () {
       'orders:view',
       'orders:create',
       'orders:manage'
+    ],
+    [ROLES.DEMO]: [
+      'products:view',
+      'inventory:view',
+      'orders:view',
+      'orders:create',
+      'reports:view'
     ]
   };
 
@@ -125,6 +133,39 @@ const AuthService = (function () {
       });
   }
 
+  /**
+   * Sign in with the configured demo account.
+   * Reuses the normal Firebase signInWithEmailAndPassword flow.
+   * On success, assigns the DEMO role from APP_CONFIG.demoMode.role.
+   */
+  function loginAsDemo() {
+    var demoConfig = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG.demoMode) || {};
+    if (!demoConfig.enabled) {
+      return Promise.reject(new Error('Demo mode is disabled.'));
+    }
+    var email = demoConfig.email;
+    var password = demoConfig.password;
+    if (!email || !password) {
+      return Promise.reject(new Error('Demo credentials not configured.'));
+    }
+
+    return login(email, password).then(function (fbUser) {
+      // Assign the configured demo role (defaults to 'demo')
+      var demoRole = demoConfig.role || ROLES.DEMO;
+      _upsertProfile(fbUser.uid, { role: demoRole, displayName: 'Demo User' });
+
+      // Refresh current user with demo role immediately
+      _currentUser = {
+        uid:         fbUser.uid,
+        email:       fbUser.email || '',
+        displayName: 'Demo User',
+        role:        demoRole
+      };
+      _notifyListeners();
+      return fbUser;
+    });
+  }
+
   function logout() {
     if (typeof firebase === 'undefined' || !firebase.auth) {
       return Promise.resolve();
@@ -199,6 +240,14 @@ const AuthService = (function () {
     return _currentUser && _currentUser.role === ROLES.STAFF;
   }
 
+  function isDemo() {
+    return _currentUser && _currentUser.role === ROLES.DEMO;
+  }
+
+  function isDemoModeEnabled() {
+    return typeof APP_CONFIG !== 'undefined' && APP_CONFIG.demoMode && APP_CONFIG.demoMode.enabled;
+  }
+
   // ── ADMIN USER MANAGEMENT ───────────────────────────────
   // For future use: admin creates/edits user profiles.
 
@@ -237,18 +286,21 @@ const AuthService = (function () {
     // Core
     init:                init,
     login:               login,
+    loginAsDemo:         loginAsDemo,
     logout:              logout,
     getCurrentUser:      getCurrentUser,
     isAuthenticated:     isAuthenticated,
     getRole:             getRole,
     isAdmin:             isAdmin,
     isStaff:             isStaff,
+    isDemo:              isDemo,
+    isDemoModeEnabled:   isDemoModeEnabled,
 
     // Listeners
     onAuthStateChanged:  onAuthStateChanged,
 
     // Permission helpers
-    hasPermission:       canViewProducts,  // alias for generic check
+    hasPermission:       hasPermission,
     canViewProducts:     canViewProducts,
     canManageProducts:   canManageProducts,
     canManageInventory:  canManageInventory,

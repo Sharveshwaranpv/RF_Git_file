@@ -48,5 +48,15 @@ const APP_CONFIG = {
     provider:   '',   // e.g. 'sendgrid', 'resend', 'ses'
     apiKey:     '',
     fromAddress: ''
+  },
+
+  // ── Demo Mode ────────────────────────────────────────────
+  // Set enabled to true to show "Continue as Demo" on login.
+  // The demo account must exist in Firebase Authentication.
+  demoMode: {
+    enabled: false,
+    email:   'demo@storepilot.com',
+    password: 'Demo@StorePilot1',
+    role:    'demo'
   }
 };

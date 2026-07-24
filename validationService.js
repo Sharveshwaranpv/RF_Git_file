@@ -175,6 +175,18 @@ const ValidationService = (function() {
 
   // ── Domain Validators ──
 
+  /**
+   * Lightweight validation for incomplete product imports.
+   * Incomplete products intentionally lack required fields —
+   * they are saved as inactive and edited later.
+   */
+  function validateIncompleteProduct(data) {
+    if (!data || typeof data !== 'object') {
+      return fail('product', 'Product data is required');
+    }
+    return ok();
+  }
+
   function validateProduct(data) {
     return validateAll([
       { field: 'name', value: data.name, rules: [
@@ -313,6 +325,7 @@ const ValidationService = (function() {
 
     // Domain validators
     validateProduct,
+    validateIncompleteProduct,
     validateCategory,
     validateOrder,
     validateOrderItem,

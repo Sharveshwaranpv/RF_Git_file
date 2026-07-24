@@ -343,6 +343,12 @@ document.addEventListener('DOMContentLoaded', () => {
   if (typeof AuthService !== 'undefined') {
     AuthService.init();
     AuthService.onAuthStateChanged(_onAuthStateChanged);
+
+    // Show/hide demo section on login screen
+    var demoSection = document.getElementById('authDemoSection');
+    if (demoSection) {
+      demoSection.style.display = AuthService.isDemoModeEnabled() ? '' : 'none';
+    }
   }
 
   console.log('[StorePilot] Phase 2.1 initialized. Active orders:', OrderManager.getAllOrders().length,
@@ -381,6 +387,7 @@ function _onAuthStateChanged(user) {
   const loginScreen = document.getElementById('authLoginScreen');
   const mainContent = document.querySelector('.main-content');
   const sidebar = document.querySelector('.sidebar');
+  const demoBanner = document.getElementById('demoModeBanner');
 
   if (user) {
     // Authenticated — hide login, show app
@@ -399,11 +406,22 @@ function _onAuthStateChanged(user) {
       userInfo.textContent = user.email + ' (' + user.role + ')';
       userInfo.style.display = 'block';
     }
+
+    // Show demo mode banner if user has demo role
+    const isDemo = typeof AuthService !== 'undefined' && AuthService.isDemo();
+    if (demoBanner) {
+      demoBanner.style.display = isDemo ? '' : 'none';
+    }
+    if (mainContent) {
+      mainContent.style.paddingTop = isDemo ? '36px' : '';
+    }
   } else {
     // Not authenticated — show login, hide app
     if (loginScreen) loginScreen.style.display = 'flex';
     if (mainContent) mainContent.style.display = 'none';
     if (sidebar) sidebar.style.display = 'none';
+    if (demoBanner) demoBanner.style.display = 'none';
+    if (mainContent) mainContent.style.paddingTop = '';
     // Close workspace if open
     const ws = document.getElementById('orderWorkspace');
     if (ws) ws.style.display = 'none';
@@ -431,6 +449,43 @@ window._authLogin = function () {
     .finally(function () {
       if (btn) { btn.disabled = false; btn.textContent = 'Sign In'; }
     });
+};
+
+window._authDemoLogin = function () {
+  const errorEl = document.getElementById('authError');
+  const demoBtn = document.getElementById('authDemoBtn');
+  const loginBtn = document.getElementById('authLoginBtn');
+
+  if (errorEl) errorEl.style.display = 'none';
+  if (demoBtn) { demoBtn.disabled = true; demoBtn.textContent = 'Signing in...'; }
+  if (loginBtn) loginBtn.disabled = true;
+
+  AuthService.loginAsDemo()
+    .catch(function (e) {
+      if (errorEl) {
+        errorEl.textContent = e.message || 'Demo login failed. Please try again.';
+        errorEl.style.display = 'block';
+      }
+    })
+    .finally(function () {
+      if (demoBtn) { demoBtn.disabled = false; demoBtn.textContent = 'Continue as Demo'; }
+      if (loginBtn) loginBtn.disabled = false;
+    });
+};
+
+window._closeDemoBanner = function () {
+  const banner = document.getElementById('demoModeBanner');
+  const mainContent = document.querySelector('.main-content');
+  if (!banner) return;
+
+  banner.style.opacity = '0';
+  banner.style.transform = 'translateY(-100%)';
+  setTimeout(function () {
+    banner.style.display = 'none';
+    banner.style.opacity = '';
+    banner.style.transform = '';
+    if (mainContent) mainContent.style.paddingTop = '';
+  }, 260);
 };
 
 window._authLogout = function () {
