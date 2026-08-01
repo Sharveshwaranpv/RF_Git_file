@@ -22,6 +22,15 @@ const OrderManager = (function () {
   const undoHistory = {};    // orderId → [{items, timestamp}] — undo snapshots
   const MAX_UNDO = 50;
 
+  // ── AUTHORIZATION ──────────────────────────────────────
+  // Read-only (DEMO) users must never be able to mutate order state,
+  // even through direct service calls from DevTools.
+  function _canWrite() {
+    return typeof AuthService === 'undefined' ||
+      typeof AuthService.canWrite !== 'function' ||
+      AuthService.canWrite();
+  }
+
   // ── UNDO HELPERS ────────────────────────────────────────
   function _pushSnapshot(orderId) {
     const order = getOrder(orderId);
@@ -43,6 +52,7 @@ const OrderManager = (function () {
   }
 
   function undo(orderId) {
+    if (!_canWrite()) return false;
     const order = getActiveOrder(orderId);
     if (!order) return false;
     const stack = undoHistory[orderId];
@@ -180,6 +190,7 @@ const OrderManager = (function () {
   }
 
   function _expireTrash() {
+    if (!_canWrite()) return;
     const cutoff = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
     trashOrders = trashOrders.filter(o => {
       const deletedAt = new Date(o.deletedAt || o.createdAt);
@@ -193,6 +204,7 @@ const OrderManager = (function () {
   }
 
   function consumeRefNumber() {
+    if (!_canWrite()) return null;
     const ref = generateRefNumber(nextRefSeq);
     nextRefSeq++;
     return ref;
@@ -201,6 +213,7 @@ const OrderManager = (function () {
   // ── CRUD ──────────────────────────────────────────────────
 
   function createOrder({ customerName = '', phone = '', notes = '', type = 'order' }) {
+    if (!_canWrite()) return null;
     const ref = consumeRefNumber();
     const order = {
       id: nextId++,
@@ -311,6 +324,7 @@ const OrderManager = (function () {
   }
 
   function updateOrder(id, updates) {
+    if (!_canWrite()) return null;
     const order = getOrder(id);
     if (!order) return null;
     Object.assign(order, updates);
@@ -323,6 +337,7 @@ const OrderManager = (function () {
   // Other transitions use setStatus() directly.
 
   function cycleStatus(id) {
+    if (!_canWrite()) return null;
     const order = getActiveOrder(id);
     if (!order) return null;
 
@@ -367,6 +382,7 @@ const OrderManager = (function () {
   }
 
   function setStatus(id, statusValue) {
+    if (!_canWrite()) return false;
     // Search in active, completed, and trash
     let order = getActiveOrder(id);
     let fromCompleted = false;
@@ -425,6 +441,7 @@ const OrderManager = (function () {
   // Creates a return order linked to the original.
 
   function createReturnOrder(originalOrderId, { reason = '', items = [] } = {}) {
+    if (!_canWrite()) return null;
     const original = getOrder(originalOrderId);
     if (!original) return null;
 
@@ -471,6 +488,7 @@ const OrderManager = (function () {
   // ── DELETE / TRASH / RESTORE ────────────────────────────
 
   function deleteOrder(id) {
+    if (!_canWrite()) return false;
     // Move to trash instead of permanent delete
     const idx = orders.findIndex(o => o.id === id);
     if (idx !== -1) {
@@ -511,6 +529,7 @@ const OrderManager = (function () {
   }
 
   function restoreOrder(id) {
+    if (!_canWrite()) return false;
     const idx = trashOrders.findIndex(o => o.id === id);
     if (idx === -1) return false;
     const order = trashOrders[idx];
@@ -527,6 +546,7 @@ const OrderManager = (function () {
   }
 
   function permanentlyDelete(id) {
+    if (!_canWrite()) return false;
     const idx = trashOrders.findIndex(o => o.id === id);
     if (idx === -1) return false;
     trashOrders.splice(idx, 1);
@@ -537,6 +557,7 @@ const OrderManager = (function () {
   // ── ITEMS ─────────────────────────────────────────────────
 
   function addItem(orderId, product, qty = 1, unitId = null, grade = null, variant = null) {
+    if (!_canWrite()) return null;
     const order = getOrder(orderId);
     if (!order) return null;
 
@@ -604,6 +625,7 @@ const OrderManager = (function () {
   }
 
   function updateItemQty(orderId, productId, unitId, grade, qty, variant) {
+    if (!_canWrite()) return false;
     const order = getOrder(orderId);
     if (!order) return false;
     const item = _findItem(order, productId, unitId, grade, variant);
@@ -615,6 +637,7 @@ const OrderManager = (function () {
   }
 
   function updateItemPrice(orderId, productId, unitId, grade, newPrice, variant) {
+    if (!_canWrite()) return false;
     const order = getOrder(orderId);
     if (!order) return false;
     const item = _findItem(order, productId, unitId, grade, variant);
@@ -630,6 +653,7 @@ const OrderManager = (function () {
   }
 
   function updateItemTotalPrice(orderId, productId, unitId, grade, newTotalPrice, variant) {
+    if (!_canWrite()) return false;
     const order = getOrder(orderId);
     if (!order) return false;
     const item = _findItem(order, productId, unitId, grade, variant);
@@ -645,6 +669,7 @@ const OrderManager = (function () {
   }
 
   function removeItem(orderId, productId, unitId, grade, variant) {
+    if (!_canWrite()) return false;
     const order = getOrder(orderId);
     if (!order) return false;
     _pushSnapshot(orderId);
@@ -660,6 +685,7 @@ const OrderManager = (function () {
   }
 
   function changeItemUnit(orderId, productId, oldUnitId, grade, newUnitId, variant) {
+    if (!_canWrite()) return null;
     const order = getOrder(orderId);
     if (!order) return null;
 
@@ -726,6 +752,7 @@ const OrderManager = (function () {
   }
 
   function clearItems(orderId) {
+    if (!_canWrite()) return false;
     const order = getOrder(orderId);
     if (!order) return false;
     order.items = [];
@@ -790,6 +817,7 @@ const OrderManager = (function () {
   // ── DBAdapter SYNC ──────────────────────────────────────
 
   function syncToDBAdapter() {
+    if (!_canWrite()) return;
     const data = toJSON();
     try {
       if (typeof DBAdapter !== 'undefined') {

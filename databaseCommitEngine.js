@@ -110,6 +110,7 @@ var DatabaseCommitEngine = (function () {
    * }}
    */
   function commitReadyProducts(opts) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     var dataset = opts.dataset || [];
     var batchId = opts.batchId || 'import_' + Date.now();
     var duplicateGroups = opts.duplicateGroups || [];
@@ -250,6 +251,7 @@ var DatabaseCommitEngine = (function () {
    * }}
    */
   function commitIncompleteProducts(opts) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     var dataset = opts.dataset || [];
     var batchId = opts.batchId || 'import_' + Date.now();
     var duplicateGroups = opts.duplicateGroups || [];

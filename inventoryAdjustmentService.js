@@ -125,6 +125,9 @@ var InventoryAdjustmentService = (function () {
    */
   function adjustInventory(opts) {
     opts = opts || {};
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+      return { success: false, error: 'Read-only session — inventory adjustments are not allowed.' };
+    }
 
     var productId = opts.productId;
     var variantId = opts.variantId || null;
@@ -301,6 +304,7 @@ var InventoryAdjustmentService = (function () {
    * @returns {Object} Adjustment result
    */
   function setStock(productId, quantity, variantId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     return adjustInventory({
       productId: productId,
       variantId: variantId,
@@ -335,6 +339,7 @@ var InventoryAdjustmentService = (function () {
    * @returns {Object} Adjustment result
    */
   function restoreDamaged(productId, quantity, variantId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     return adjustInventory({
       productId: productId,
       variantId: variantId,

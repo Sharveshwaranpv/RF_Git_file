@@ -442,6 +442,7 @@ var DuplicateResolutionService = (function () {
    * @returns {Object} Resolution result
    */
   function resolveDuplicateGroup(opts) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     opts = opts || {};
     var action = opts.action;
 

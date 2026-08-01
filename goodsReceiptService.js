@@ -548,6 +548,7 @@ const GoodsReceiptService = (function () {
    * @returns {Object|null} Created receipt or null
    */
   function createReceipt(data) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     if (!data || !data.purchaseId) {
       var el = _getErrorLogger();
       if (el) el.warning('Goods receipt validation failed', { module: 'GoodsReceiptService', error: 'purchaseId is required' });

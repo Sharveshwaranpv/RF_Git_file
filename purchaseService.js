@@ -175,6 +175,7 @@ const PurchaseService = (function () {
    * @returns {Object|null} Created purchase or null
    */
   function createPurchase(data) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     // Validate
     var validation = _validateCreate(data);
     if (!validation.valid) {
@@ -271,6 +272,7 @@ const PurchaseService = (function () {
    * @returns {Object|null} Updated purchase or null
    */
   function updatePurchase(purchaseId, data) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     if (!purchaseId || !data) return null;
 
     // Get existing
@@ -316,6 +318,7 @@ const PurchaseService = (function () {
    * @returns {Object|null} Updated purchase or null
    */
   function deletePurchase(purchaseId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     if (!purchaseId) return null;
 
     // Get existing

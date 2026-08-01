@@ -625,6 +625,11 @@
       opacity: 1;
     }
 
+    /* ── READ-ONLY (DEMO) MODE ────────────────────────── */
+    .readonly-hide { display: none !important; }
+    body.readonly-mode .readonly-hide { display: none !important; }
+    body.readonly-mode .readonly-write { opacity: .45; }
+
     .modal-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 16px; }
     .modal-title { font-size: 16px; font-weight: 600; }
     .modal-sub { font-size: 12px; color: var(--text-3); margin-top: 3px; }
@@ -1632,7 +1637,7 @@
         <i class="ti ti-box" aria-hidden="true"></i>
         Inventory
       </button>
-      <button class="sidebar-item" id="sidebarImportCenter" onclick="window._showImportCenter()">
+      <button class="sidebar-item readonly-hide" id="sidebarImportCenter" onclick="window._showImportCenter()">
         <i class="ti ti-upload" aria-hidden="true"></i>
         Import Center
       </button>
@@ -1769,6 +1774,52 @@
         </button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- Onboarding Screen (Phase 3) — shown to authenticated users with no memberships -->
+<div id="onboardingScreen" style="display:none; position:fixed; inset:0; z-index:9999; background:var(--bg); align-items:center; justify-content:center;">
+  <div style="background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:2rem; width:100%; max-width:380px; box-shadow:0 4px 24px rgba(0,0,0,.08);">
+    <div style="text-align:center; margin-bottom:1.5rem;">
+      <div style="width:48px; height:48px; border-radius:12px; background:var(--blue); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:24px; margin-bottom:12px;">
+        <i class="ti ti-building-store" aria-hidden="true"></i>
+      </div>
+      <div style="font-size:18px; font-weight:600; color:var(--text);">StorePilot</div>
+      <div style="font-size:13px; color:var(--text-3); margin-top:4px;">Welcome! Set up your store to get started.</div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:12px;">
+      <button type="button" id="onboardingCreateBtn" onclick="window._onboardingCreateStore();"
+        style="width:100%; padding:10px; font-size:14px; font-weight:600; border:none; border-radius:var(--radius-sm); background:var(--blue); color:#fff; cursor:pointer; transition:opacity .15s;">
+        Create New Store
+      </button>
+      <button type="button" id="onboardingJoinBtn" onclick="window._onboardingJoinStore();"
+        style="width:100%; padding:10px; font-size:14px; font-weight:500; border:1px solid var(--border-md); border-radius:var(--radius-sm); background:var(--surface); color:var(--text-2); cursor:pointer; transition:all .15s;"
+        onmouseover="this.style.borderColor='var(--blue)'; this.style.color='var(--blue)'"
+        onmouseout="this.style.borderColor=''; this.style.color=''">
+        Join Existing Store
+      </button>
+      <div id="onboardingNotice" style="color:var(--text-3); font-size:12px; display:none; text-align:center;"></div>
+    </div>
+    <div style="text-align:center; margin-top:16px;">
+      <a href="javascript:void(0)" onclick="window._authLogout();" style="font-size:13px; color:var(--text-3); text-decoration:underline; cursor:pointer;">Sign out</a>
+    </div>
+  </div>
+</div>
+
+<!-- Store Selector Screen (Phase 3 placeholder) — shown to authenticated users with multiple memberships -->
+<div id="storeSelectorScreen" style="display:none; position:fixed; inset:0; z-index:9999; background:var(--bg); align-items:center; justify-content:center;">
+  <div style="background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:2rem; width:100%; max-width:380px; box-shadow:0 4px 24px rgba(0,0,0,.08);">
+    <div style="text-align:center; margin-bottom:1.5rem;">
+      <div style="width:48px; height:48px; border-radius:12px; background:var(--blue); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:24px; margin-bottom:12px;">
+        <i class="ti ti-building-store" aria-hidden="true"></i>
+      </div>
+      <div style="font-size:18px; font-weight:600; color:var(--text);">Choose a store</div>
+      <div style="font-size:13px; color:var(--text-3); margin-top:4px;">You belong to multiple stores. Store switching is coming soon.</div>
+    </div>
+    <div id="storeSelectorList" style="display:flex; flex-direction:column; gap:8px; margin-bottom:16px;"></div>
+    <div style="text-align:center;">
+      <a href="javascript:void(0)" onclick="window._authLogout();" style="font-size:13px; color:var(--text-3); text-decoration:underline; cursor:pointer;">Sign out</a>
+    </div>
   </div>
 </div>
 
@@ -3740,6 +3791,9 @@
 <script src="firebaseConfig.js"></script>
 <script src="schema.js"></script>
 <script src="dbAdapter.js"></script>
+<!-- Store & membership data layer (ADR-001/ADR-002) -->
+<script src="membershipService.js"></script>
+<script src="storeService.js"></script>
 <script src="productService.js"></script>
 <script src="categoryService.js"></script>
   <script src="inventoryService.js"></script>

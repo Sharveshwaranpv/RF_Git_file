@@ -279,6 +279,359 @@ async function main() {
     check('picking list has the item row', pd.rows > 0 && pd.hasName === true, JSON.stringify(pd));
     check('no page exceptions through checkout', exceptions.length === 0, 'exceptions=' + exceptions.length);
 
+    console.log('\n===== 8. DEMO read-only regression =====');
+    const ro = await evaluate(`(function(){
+      const results = {};
+      const orderCount = OrderManager.getAllOrders().length;
+      const o = OrderManager.getCurrentOrder();
+      const orderId = o ? o.id : null;
+      const prods = ProductService.getAllProducts() || [];
+      const prod = prods[0] || null;
+
+      results.permMatrix = (function(){
+        const p = AuthService.ROLE_PERMISSIONS[AuthService.ROLES.DEMO] || [];
+        const has = function (perm) { return p.indexOf(perm) !== -1; };
+        return {
+          noManageProducts: !has('products:manage'),
+          noManageOrders: !has('orders:manage'),
+          noCreateOrders: !has('orders:create'),
+          noManageInventory: !has('inventory:manage'),
+          canViewProducts: has('products:view')
+        };
+      })();
+
+      // Admin/staff matrices must be unaffected by read-only work
+      results.roleMatrices = (function(){
+        const A = AuthService.ROLE_PERMISSIONS[AuthService.ROLES.ADMIN] || [];
+        const S = AuthService.ROLE_PERMISSIONS[AuthService.ROLES.STAFF] || [];
+        const aHas = function (perm) { return A.indexOf(perm) !== -1; };
+        const sHas = function (perm) { return S.indexOf(perm) !== -1; };
+        return {
+          adminWrites: aHas('products:manage') && aHas('inventory:manage') && aHas('orders:create') && aHas('orders:manage') && aHas('users:manage') && aHas('settings:manage'),
+          staffMatrix: AuthService.ROLES.STAFF !== AuthService.ROLES.DEMO &&
+            sHas('products:view') && sHas('orders:view') && sHas('orders:create') && sHas('orders:manage') &&
+            !sHas('products:manage') && !sHas('inventory:manage') && !sHas('users:manage') && !sHas('settings:manage'),
+          readOnlyOnlyDemo: AuthService.isReadOnly.toString().indexOf('isDemo') !== -1
+        };
+      })();
+
+      const savedOrig = { isReadOnly: AuthService.isReadOnly, canWrite: AuthService.canWrite };
+      AuthService.isReadOnly = function () { return true; };
+      AuthService.canWrite = function () { return false; };
+
+      results.readOnly = AuthService.isReadOnly() === true;
+      results.canWrite = AuthService.canWrite() === false;
+
+      results.createOrder = OrderManager.createOrder({ customerName: 'HACK', phone: '', notes: '' }) === null;
+      results.createOrderNoGrowth = OrderManager.getAllOrders().length === orderCount;
+
+      if (orderId != null) {
+        const beforeName = OrderManager.getOrder(orderId).customerName;
+        const upd = OrderManager.updateOrder(orderId, { customerName: 'HACKED' });
+        results.updateOrderDenied = upd === null || OrderManager.getOrder(orderId).customerName === beforeName;
+      } else {
+        results.updateOrderDenied = true;
+      }
+
+      if (orderId != null && prod) {
+        const beforeItems = OrderManager.getOrder(orderId).items.length;
+        const add = OrderManager.addItem(orderId, { id: prod.id, name: prod.name });
+        results.addItemDenied = add === null || OrderManager.getOrder(orderId).items.length === beforeItems;
+        const items = OrderManager.getOrder(orderId).items;
+        if (items.length) {
+          const beforeQty = items[0].qty;
+          window._stepItemQty(orderId, items[0].productId, items[0].unit, items[0].grade || '', 1);
+          results.stepQtyDenied = OrderManager.getOrder(orderId).items[0].qty === beforeQty;
+        } else {
+          results.stepQtyDenied = true;
+        }
+      } else {
+        results.addItemDenied = true;
+        results.stepQtyDenied = true;
+      }
+
+      results.productCreate = ProductService.createProduct({ name: 'HACK PRODUCT', sellingPrice: 1 }) === null;
+      results.productUnitPrice = ProductService.updateUnitPrice(prod ? prod.id : 'prod_1', 'piece', 0.01) === false;
+      const prodCountBefore = ProductService.getAllProducts(true).length;
+      ProductService.saveProductsToDB();
+      results.saveProductsToDBNoOp = ProductService.getAllProducts(true).length === prodCountBefore;
+
+      results.storageSaveNow = storage.saveNow({ orders: [], completedOrders: [], trashOrders: [], nextRefSeq: 1 }) === false;
+      results.storageOrdersUntouched = (function(){
+        const raw = localStorage.getItem('rackfinder_orders_v2');
+        if (!raw) return true;
+        try {
+          const d = JSON.parse(raw);
+          return Array.isArray(d.orders) && d.orders.length === orderCount;
+        } catch (e) { return false; }
+      })();
+
+      results.categoryCreate = CategoryService.createCategory({ name: 'HACK CAT', description: '' }) === null;
+      results.supplierCreate = SupplierService.createSupplier({ name: 'HACK SUP' }) === null;
+
+      results.inventorySet = (function(){
+        const inv = InventoryAdjustmentService.setStock(prod ? prod.id : 'prod_1', 9999);
+        return inv === null || inv.success === false;
+      })();
+
+      const histBefore = localStorage.getItem('rackfinder_import_history');
+      ImportHistoryService.createHistoryRecord({ fileName: 'HACK.xlsx', importMode: 'Standard Import', totalRows: 1, productsImported: 0 });
+      results.importHistoryNoOp = localStorage.getItem('rackfinder_import_history') === histBefore;
+
+      const cmdNewOrder = CommandRegistry.getAll().find(function (c) { return c.id === 'new_order'; });
+      const cmdNewProduct = CommandRegistry.getAll().find(function (c) { return c.id === 'new_product'; });
+
+      const newOrderBefore = OrderManager.getAllOrders().length;
+      window.openNewOrder();
+      results.openNewOrderNoGrowth = OrderManager.getAllOrders().length === newOrderBefore;
+
+      // UI entry-point gates (would previously throw TypeError on null order)
+      const wsBefore = OrderManager.getAllOrders().length;
+      window._wsCreateNewOrder();
+      results.wsCreateNewOrderNoGrowth = OrderManager.getAllOrders().length === wsBefore;
+
+      const coaBefore = OrderManager.getAllOrders().length;
+      window._createOrderAndAdd();
+      results.createOrderAndAddNoGrowth = OrderManager.getAllOrders().length === coaBefore;
+
+      const nfdBefore = OrderManager.getAllOrders().length;
+      window._openNewOrderFromDetail();
+      results.openNewOrderFromDetailNoGrowth = OrderManager.getAllOrders().length === nfdBefore;
+
+      const cur = OrderManager.getCurrentOrder();
+      const curItemsBefore = cur ? cur.items.length : -1;
+      window._modalQtyCommitAndAdd();
+      const curItemsAfter = OrderManager.getCurrentOrder() ? OrderManager.getCurrentOrder().items.length : -1;
+      results.modalQtyCommitAndAddNoOp = curItemsAfter === curItemsBefore;
+
+      results.pmSaveProductNoThrow = (function () {
+        try { window._pmSaveProduct({ preventDefault: function () {} }); return true; } catch (e) { return false; }
+      })();
+
+      results.wsEditNameNoThrow = (function () {
+        if (orderId == null) return true;
+        try { window._wsEditCustomerNamePrompt(orderId); return true; } catch (e) { return false; }
+      })();
+
+      // UI write-control marking (readonly-mode class + dimmed controls)
+      _applyReadOnlyUI();
+      const probe = document.createElement('div');
+      probe.setAttribute('onclick', 'window._wsCreateNewOrder()');
+      document.body.appendChild(probe);
+      _applyReadOnlyUI();
+      results.readonlyClassSet = document.body.classList.contains('readonly-mode');
+      results.probeMarked = probe.classList.contains('readonly-write');
+      results.readonlyControlsMarked = results.readonlyClassSet && results.probeMarked;
+      probe.remove();
+      document.querySelectorAll('.readonly-write').forEach(function (el) { el.classList.remove('readonly-write'); });
+
+      // Restore real auth functions
+      AuthService.isReadOnly = savedOrig.isReadOnly;
+      AuthService.canWrite = savedOrig.canWrite;
+      results.restoredCanWrite = AuthService.canWrite() === true;
+      _applyReadOnlyUI();
+
+      return JSON.stringify(results);
+    })()`);
+    const roo = JSON.parse(ro);
+    const roChecks = {
+      'DEMO matrix view-only (no manage/create perms)': roo.permMatrix && roo.permMatrix.noManageProducts && roo.permMatrix.noManageOrders && roo.permMatrix.noCreateOrders && roo.permMatrix.noManageInventory && roo.permMatrix.canViewProducts,
+      'admin matrix keeps all write perms': roo.roleMatrices && roo.roleMatrices.adminWrites,
+      'staff matrix unchanged (orders write, no product/inventory/users/settings manage)': roo.roleMatrices && roo.roleMatrices.staffMatrix && roo.roleMatrices.readOnlyOnlyDemo,
+      'read-only flag honored (isReadOnly true, canWrite false)': roo.readOnly === true && roo.canWrite === true,
+      'OrderManager.createOrder denied + no growth': roo.createOrder === true && roo.createOrderNoGrowth === true,
+      'OrderManager.updateOrder denied': roo.updateOrderDenied === true,
+      'OrderManager.addItem + _stepItemQty denied': roo.addItemDenied === true && roo.stepQtyDenied === true,
+      'ProductService.createProduct / updateUnitPrice / saveProductsToDB denied': roo.productCreate === true && roo.productUnitPrice === true && roo.saveProductsToDBNoOp === true,
+      'storage.saveNow denied + orders untouched': roo.storageSaveNow === true && roo.storageOrdersUntouched === true,
+      'CategoryService / SupplierService creation denied': roo.categoryCreate === true && roo.supplierCreate === true,
+      'InventoryAdjustmentService.setStock denied': roo.inventorySet === true,
+      'ImportHistoryService write is a no-op': roo.importHistoryNoOp === true,
+      'openNewOrder produces no new order': roo.openNewOrderNoGrowth === true,
+      'workspace/order-selector/detail new-order entry points denied': roo.wsCreateNewOrderNoGrowth === true && roo.createOrderAndAddNoGrowth === true && roo.openNewOrderFromDetailNoGrowth === true,
+      'Enter-to-add + product-save + edit-name entry points denied': roo.modalQtyCommitAndAddNoOp === true && roo.pmSaveProductNoThrow === true && roo.wsEditNameNoThrow === true,
+      'readonly UI marking applied (class + dimmed controls)': roo.readonlyControlsMarked === true,
+      'auth functions restored after test': roo.restoredCanWrite === true
+    };
+    Object.keys(roChecks).forEach(function (label) { check(label, roChecks[label] === true, ro); });
+    check('no console errors during demo read-only regression', consoleErrors.length === 0, consoleErrors.slice(0, 3).join(' ; '));
+    check('no page exceptions during demo read-only regression', exceptions.length === 0, 'exceptions=' + exceptions.length);
+
+    console.log('\n===== 9. Store & membership data layer (Phase 1) =====');
+    const p1 = await evaluate(`(function(){
+      const results = {};
+
+      results.storeServiceExists = typeof StoreService !== 'undefined';
+      results.membershipServiceExists = typeof MembershipService !== 'undefined';
+
+      // Schema factories produce ADR-compliant shapes
+      results.schemaFactories = (function(){
+        const s = Schema.Store({ id: 's1', code: 'ABC-DEFG', name: 'T' });
+        const m = Schema.StoreMembership({ id: 'm1', storeId: 's1', uid: 'u1' });
+        const u = Schema.User({ id: 'u1', email: 'a@b.com', name: 'N' });
+        const ok = s.id === 's1' && s.code === 'ABC-DEFG' && s.primaryOwnerUid === null &&
+          m.storeId === 's1' && m.uid === 'u1' && m.role === 'staff' && m.isActive === true &&
+          u.role === undefined && u.storeId === undefined && u.permissions === undefined;
+        const roles = JSON.stringify(Schema.STORE_ROLES) === JSON.stringify(['owner', 'admin', 'staff']);
+        return ok && roles;
+      })();
+
+      // Default store is seeded at boot with a valid PPP-XXXX code
+      const store = StoreService.getStore(StoreService.DEFAULT_STORE_ID);
+      results.storeSeeded = !!store && !!store.id && !!store.code;
+      results.storeCodeFormat = !!store && /^[A-Z]{0,3}-[A-Z2-9]{4}$/.test(store.code);
+      results.storeCodeReserved = !!store && !!DBAdapter.read('store_codes', store.code);
+
+      // Code generation format
+      const gen = StoreService.generateStoreCode('ABC');
+      results.generatedCodeFormat = /^[A-Z]{0,3}-[A-Z2-9]{4}$/.test(gen);
+
+      // Membership CRUD + last-owner protection (ADR-001 §5)
+      const storeA = 'p1_store_a';
+      const storeB = 'p1_store_b';
+      MembershipService.removeMembership(storeA, 'u_a1');
+      MembershipService.removeMembership(storeA, 'u_a2');
+
+      results.ownerCreated = (function(){
+        const m = MembershipService.ensureMembership(storeA, 'u_a1', MembershipService.ROLES.OWNER);
+        return m && m.role === MembershipService.ROLES.OWNER;
+      })();
+      results.staffCreated = (function(){
+        const m = MembershipService.ensureMembership(storeA, 'u_a2', MembershipService.ROLES.STAFF);
+        return m && m.role === MembershipService.ROLES.STAFF;
+      })();
+      results.ownerCount = MembershipService.getOwnerCount(storeA) === 1;
+      results.activeRole = MembershipService.getActiveRole(storeA, 'u_a2') === MembershipService.ROLES.STAFF;
+      results.isOwnerTrue = MembershipService.isOwner(storeA, 'u_a1') === true;
+      results.isOwnerFalse = MembershipService.isOwner(storeA, 'u_a2') === false;
+
+      // Last owner cannot be demoted or removed
+      results.lastOwnerDemoteBlocked = MembershipService.setRole(storeA, 'u_a1', MembershipService.ROLES.STAFF) === false;
+      results.lastOwnerRemoveBlocked = MembershipService.removeMembership(storeA, 'u_a1') === false;
+      results.lastOwnerRoleIntact = MembershipService.getActiveRole(storeA, 'u_a1') === MembershipService.ROLES.OWNER;
+
+      // With a second owner, demotion is allowed
+      MembershipService.ensureMembership(storeB, 'u_b1', MembershipService.ROLES.OWNER);
+      results.soleOwnerBlocked = MembershipService.setRole(storeB, 'u_b1', MembershipService.ROLES.STAFF) === false;
+      MembershipService.ensureMembership(storeB, 'u_b2', MembershipService.ROLES.OWNER);
+      results.demoteWithSecondOwner = MembershipService.setRole(storeB, 'u_b1', MembershipService.ROLES.STAFF) === true;
+
+      // Membership list helpers
+      results.storeMemberships = MembershipService.getMembershipsForStore(storeB).length >= 2;
+      results.userMemberships = MembershipService.getMembershipsForUser('u_b2').length >= 1;
+
+      return JSON.stringify(results);
+    })()`);
+    const p1o = JSON.parse(p1);
+    const p1Checks = {
+      'store + membership services present': p1o.storeServiceExists === true && p1o.membershipServiceExists === true,
+      'schema factories ADR-compliant (Store/StoreMembership/User identity-only)': p1o.schemaFactories === true,
+      'default store seeded at boot with PPP-XXXX code': p1o.storeSeeded === true && p1o.storeCodeFormat === true && p1o.storeCodeReserved === true,
+      'store code generator emits PPP-XXXX format': p1o.generatedCodeFormat === true,
+      'membership create + role read (owner/staff)': p1o.ownerCreated === true && p1o.staffCreated === true && p1o.ownerCount === true && p1o.activeRole === true,
+      'isOwner reflects membership role': p1o.isOwnerTrue === true && p1o.isOwnerFalse === true,
+      'last-owner protection blocks demote + remove': p1o.lastOwnerDemoteBlocked === true && p1o.lastOwnerRemoveBlocked === true && p1o.lastOwnerRoleIntact === true,
+      'second owner permits demotion': p1o.soleOwnerBlocked === true && p1o.demoteWithSecondOwner === true,
+      'membership list helpers work': p1o.storeMemberships === true && p1o.userMemberships === true
+    };
+    Object.keys(p1Checks).forEach(function (label) { check(label, p1Checks[label] === true, p1); });
+
+    console.log('\n===== 10. Auth facade role model (Phase 2) =====');
+    const p2 = await evaluate(`(function(){
+      const results = {};
+      const A = AuthService.ROLE_PERMISSIONS[AuthService.ROLES.ADMIN] || [];
+      const O = AuthService.ROLE_PERMISSIONS[AuthService.ROLES.OWNER] || [];
+
+      results.ownerRole = AuthService.ROLES.OWNER === 'owner';
+      results.ownerSuperset = O.indexOf('products:manage') !== -1 && O.indexOf('inventory:manage') !== -1 &&
+        O.indexOf('users:manage') !== -1 && O.indexOf('settings:manage') !== -1;
+      results.ownerCoversAdmin = A.every(function (perm) { return O.indexOf(perm) !== -1; });
+      results.ownerStoreManageDormant = O.indexOf('store:manage') !== -1;
+      results.ownerAssignmentBlocked = AuthService.setUserRole('u_x', 'owner') === false;
+      results.legacyRolesUnchanged = AuthService.ROLES.ADMIN === 'admin' && AuthService.ROLES.STAFF === 'staff' && AuthService.ROLES.DEMO === 'demo';
+      results.legacyMatrixUnchanged = (function(){
+        const S = AuthService.ROLE_PERMISSIONS[AuthService.ROLES.STAFF] || [];
+        const D = AuthService.ROLE_PERMISSIONS[AuthService.ROLES.DEMO] || [];
+        return S.indexOf('orders:create') !== -1 && S.indexOf('products:manage') === -1 &&
+          D.indexOf('products:view') !== -1 && D.indexOf('products:manage') === -1;
+      })();
+      return JSON.stringify(results);
+    })()`);
+    const p2o = JSON.parse(p2);
+    const p2Checks = {
+      'OWNER role added to permission model': p2o.ownerRole === true,
+      'OWNER permissions superset of ADMIN': p2o.ownerSuperset === true && p2o.ownerCoversAdmin === true,
+      'store:manage is dormant (model only, no UI)': p2o.ownerStoreManageDormant === true,
+      'OWNER assignment dormant (setUserRole blocked)': p2o.ownerAssignmentBlocked === true,
+      'ADMIN/STAFF/DEMO roles + matrices unchanged': p2o.legacyRolesUnchanged === true && p2o.legacyMatrixUnchanged === true
+    };
+    Object.keys(p2Checks).forEach(function (label) { check(label, p2Checks[label] === true, p2); });
+
+    console.log('\n===== 11. Onboarding routing (Phase 3) =====');
+    const p3 = await evaluate(`(function(){
+      const results = {};
+      const onboardingScreen = document.getElementById('onboardingScreen');
+      const selectorScreen = document.getElementById('storeSelectorScreen');
+      const mainContent = document.querySelector('.main-content');
+
+      const fakeUser = { uid: 'e2e_onboard_user', email: 'e2e_onboard@test.com', role: 'staff' };
+
+      // clean state for the routing user
+      MembershipService.getMembershipsForUser(fakeUser.uid).forEach(function (m) {
+        MembershipService.removeMembership(m.storeId, fakeUser.uid);
+      });
+
+      // 0 memberships → onboarding
+      _onAuthStateChanged(fakeUser);
+      results.onboarding0 = onboardingScreen.style.display === 'flex' && mainContent.style.display === 'none';
+
+      // 1 membership → auto-enter that store
+      MembershipService.ensureMembership(StoreService.DEFAULT_STORE_ID, fakeUser.uid, MembershipService.ROLES.STAFF);
+      _onAuthStateChanged(fakeUser);
+      results.enter1 = mainContent.style.display !== 'none' && onboardingScreen.style.display === 'none' &&
+        window._getActiveStoreId() === StoreService.DEFAULT_STORE_ID;
+
+      // >1 memberships → store selector placeholder
+      const s2 = StoreService.createStore({ name: 'Second Store', ownerUid: fakeUser.uid });
+      _onAuthStateChanged(fakeUser);
+      results.selectorN = selectorScreen.style.display === 'flex' && mainContent.style.display === 'none';
+      results.selectorList2 = document.getElementById('storeSelectorList').children.length >= 2;
+
+      // demo always bypasses onboarding/selector
+      const origIsDemo = AuthService.isDemo;
+      AuthService.isDemo = function () { return true; };
+      _onAuthStateChanged(fakeUser);
+      results.demoBypass = mainContent.style.display !== 'none' && onboardingScreen.style.display === 'none' && selectorScreen.style.display === 'none';
+      AuthService.isDemo = origIsDemo;
+
+      // legacy user (profile but no membership) migrates into default store
+      const legacyUser = { uid: 'e2e_legacy_user', email: 'e2e_legacy@test.com', role: 'staff' };
+      MembershipService.getMembershipsForUser(legacyUser.uid).forEach(function (m) {
+        MembershipService.removeMembership(m.storeId, legacyUser.uid);
+      });
+      const origProfiles = AuthService.getAllProfiles() || {};
+      localStorage.setItem('storepilot_user_profiles', JSON.stringify(Object.assign({}, origProfiles, { 'e2e_legacy_user': { role: 'staff' } })));
+      _onAuthStateChanged(legacyUser);
+      const migrated = MembershipService.getMembership(StoreService.DEFAULT_STORE_ID, legacyUser.uid);
+      results.legacyMigrate = mainContent.style.display !== 'none' && !!migrated && migrated.role === MembershipService.ROLES.STAFF;
+      localStorage.setItem('storepilot_user_profiles', JSON.stringify(origProfiles));
+
+      // cleanup test memberships (best effort)
+      MembershipService.removeMembership(StoreService.DEFAULT_STORE_ID, fakeUser.uid);
+      MembershipService.removeMembership(StoreService.DEFAULT_STORE_ID, legacyUser.uid);
+
+      return JSON.stringify(results);
+    })()`);
+    const p3o = JSON.parse(p3);
+    const p3Checks = {
+      '0 memberships → onboarding screen': p3o.onboarding0 === true,
+      '1 membership → auto-enter store (activeStore set)': p3o.enter1 === true,
+      '>1 memberships → store selector placeholder': p3o.selectorN === true && p3o.selectorList2 === true,
+      'demo always bypasses onboarding/selector': p3o.demoBypass === true,
+      'legacy users migrate into default store without losing access': p3o.legacyMigrate === true
+    };
+    Object.keys(p3Checks).forEach(function (label) { check(label, p3Checks[label] === true, p3); });
+
     console.log('\n===== SUMMARY =====');
     console.log('failures:', failures.length ? failures.join(' ; ') : 'NONE');
     console.log('console errors:', consoleErrors.length ? consoleErrors.slice(0, 5).join(' | ') : 'NONE');

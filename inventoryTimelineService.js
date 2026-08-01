@@ -87,6 +87,7 @@ var InventoryTimelineService = (function () {
    * @returns {Object} {success, entry, duplicate, error}
    */
   function recordEntry(data) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     if (!data || !data.productId) {
       return { success: false, error: 'productId is required' };
     }

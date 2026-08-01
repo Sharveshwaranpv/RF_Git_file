@@ -290,6 +290,7 @@ var ExistingProductConflictResolutionService = (function () {
    * @returns {Object} Resolution result
    */
   function importAsNew(opts) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     var reviewItemId = opts.reviewItemId;
     var existingProductId = opts.existingProductId;
     var importedProduct = opts.importedProduct || {};
@@ -414,6 +415,7 @@ var ExistingProductConflictResolutionService = (function () {
    * @returns {Object} Resolution result
    */
   function resolveExistingConflict(opts) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     opts = opts || {};
     var action = opts.action;
 

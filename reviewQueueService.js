@@ -73,6 +73,7 @@ var ReviewQueueService = (function () {
    * Save queue items to localStorage.
    */
   function _save() {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(_items));
     } catch (e) {
@@ -145,6 +146,7 @@ var ReviewQueueService = (function () {
    * @returns {Object} Queue summary
    */
   function createReviewQueue(opts) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     opts = opts || {};
     var batchId = opts.importBatchId || 'unknown';
     var addedCount = 0;
@@ -230,6 +232,7 @@ var ReviewQueueService = (function () {
    * @returns {Object} Created review item
    */
   function addReviewItem(opts) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     var item = _createReviewItem(opts);
     _items.push(item);
     _save();
@@ -339,6 +342,7 @@ var ReviewQueueService = (function () {
    * @returns {Object|null} Updated item or null if not found
    */
   function updateReviewStatus(itemId, newStatus, opts) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     var item = _items.find(function (i) { return i.id === itemId; });
     if (!item) return null;
 
@@ -437,6 +441,7 @@ var ReviewQueueService = (function () {
    * Clear all review items (for testing).
    */
   function clearAll() {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return;
     _items = [];
     _nextId = 1;
     _save();
@@ -449,6 +454,7 @@ var ReviewQueueService = (function () {
    * @returns {boolean}
    */
   function deleteReviewItem(itemId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return false;
     var idx = _items.findIndex(function (i) { return i.id === itemId; });
     if (idx === -1) return false;
     _items.splice(idx, 1);
@@ -463,6 +469,7 @@ var ReviewQueueService = (function () {
    * @returns {number} Number of items removed
    */
   function clearBatchItems(batchId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return;
     var initialLength = _items.length;
     _items = _items.filter(function (item) { return item.importBatchId !== batchId; });
     _save();

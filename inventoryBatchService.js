@@ -166,6 +166,7 @@ var InventoryBatchService = (function () {
    * @returns {Object} Created batch or error
    */
   function createBatch(data) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     // Validate data
     var validation = _validateBatchData(data);
     if (!validation.valid) {
@@ -268,6 +269,7 @@ var InventoryBatchService = (function () {
    * @returns {Object} Updated batch or error
    */
   function updateBatch(batchId, data) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     if (!batchId) {
       return {
         success: false,
@@ -356,6 +358,7 @@ var InventoryBatchService = (function () {
    * @returns {Object} Deletion result
    */
   function deleteBatch(batchId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     if (!batchId) {
       return {
         success: false,

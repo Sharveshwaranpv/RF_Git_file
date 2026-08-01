@@ -15,6 +15,7 @@ const SupplierService = (function () {
   }
 
   function createSupplier(data) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     if (!data || !data.name) {
       return null;
     }
@@ -47,6 +48,7 @@ const SupplierService = (function () {
   }
 
   function updateSupplier(supplierId, data) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     var supplier = getSupplier(supplierId);
     if (!supplier) return null;
 
@@ -61,6 +63,7 @@ const SupplierService = (function () {
   }
 
   function deleteSupplier(supplierId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return false;
     var supplier = getSupplier(supplierId);
     if (!supplier) return false;
 

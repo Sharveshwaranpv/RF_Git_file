@@ -29,6 +29,7 @@ const InventoryService = (function () {
    * @returns {Object} Created or existing inventory record
    */
   function createInventory(data) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     if (!data || !data.productId) {
       return null;
     }
@@ -110,6 +111,7 @@ const InventoryService = (function () {
    * @returns {Object} Updated or created inventory record
    */
   function updateInventory(productId, data, variantId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     const inv = getInventory(productId, variantId);
     if (!inv) {
       // Auto-create if missing
@@ -133,6 +135,7 @@ const InventoryService = (function () {
    * @returns {boolean} True if deleted, false if not found
    */
   function deleteInventory(productId, variantId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return false;
     const inv = getInventory(productId, variantId);
     if (!inv) return false;
 

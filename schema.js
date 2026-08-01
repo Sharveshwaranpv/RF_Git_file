@@ -22,8 +22,11 @@
  *     └── items/{orderItemId}
  *   ├── suppliers/{supplierId}
  *   ├── customers/{customerId}
- *   ├── users/{userId}
- *   └── settings/{settingId}
+ *   ├── memberships/{uid}
+ *   ├── settings/{settingId}
+ *   ├── store_codes/{code}
+ *   ├── invitations/{token}
+ *   └── users/{uid}         (identity-only, global — ADR-002)
  */
 
 const Schema = (function () {
@@ -361,10 +364,41 @@ const Schema = (function () {
   }
 
   // ── User (DORMANT) ────────────────────────────────────────
+  // ADR-002: identity-only. Roles are NEVER stored here — they live
+  // per store in StoreMembership. Migrated role/storeId/permissions
+  // fields were removed (this factory had zero production callers).
 
-  function User({ id, email, name, role = 'picker', storeId = null, permissions = [], isActive = true, createdAt, updatedAt }) {
+  function User({ id, email, name, phone = null, emailVerified = false, isActive = true, createdAt, updatedAt }) {
     return {
-      id, email, name, role, storeId, permissions, isActive,
+      id, email, name, phone, emailVerified, isActive,
+      createdAt: createdAt || Timestamp(),
+      updatedAt: updatedAt || Timestamp()
+    };
+  }
+
+  // ── Store (DORMANT) ───────────────────────────────────────
+  // ADR-001/ADR-002: one store owns the entire data tree
+  // (stores/{storeId}/...). storeId is immutable; code is the
+  // human-readable PPP-XXXX identifier (ADR-001 §6). primaryOwnerUid
+  // points to the exactly-one primary Owner membership (ADR-001 §5).
+
+  function Store({ id, code, name = 'My Hardware Store', primaryOwnerUid = null, currency = 'INR', currencySymbol = '\u20B9', status = 'active', createdAt, updatedAt }) {
+    return {
+      id, code, name, primaryOwnerUid, currency, currencySymbol, status,
+      createdAt: createdAt || Timestamp(),
+      updatedAt: updatedAt || Timestamp()
+    };
+  }
+
+  // ── Store Membership (DORMANT) ────────────────────────────
+  // ADR-001 §4: a user's role is per-store, never global.
+  // Firestore path: stores/{storeId}/memberships/{uid}.
+  // Exactly one Owner per store is enforced by the service layer
+  // (last-owner protection), not by this shape.
+
+  function StoreMembership({ id, storeId, uid, role = 'staff', invitedBy = null, invitedAt = null, isActive = true, createdAt, updatedAt }) {
+    return {
+      id, storeId, uid, role, invitedBy, invitedAt, isActive,
       createdAt: createdAt || Timestamp(),
       updatedAt: updatedAt || Timestamp()
     };
@@ -519,6 +553,8 @@ const Schema = (function () {
     Supplier,
     Customer,
     User,
+    Store,
+    StoreMembership,
     StoreSettings,
     OrderItem,
     Suggestion,
@@ -539,6 +575,7 @@ const Schema = (function () {
     // Enums for reference
     ORDER_STATUS: ['pending', 'picking', 'completed', 'cancelled'],
     USER_ROLES: ['admin', 'staff', 'manager', 'picker', 'cashier'],
+    STORE_ROLES: ['owner', 'admin', 'staff'],
     CUSTOMER_TYPES: ['walk_in', 'regular', 'contractor'],
     LOCATION_TYPES: ['rack', 'shelf', 'floor_zone', 'warehouse', 'bin'],
   };

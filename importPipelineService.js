@@ -220,6 +220,18 @@ var ImportPipelineService = (function () {
     opts = opts || {};
     var onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : function () {};
 
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+      onProgress('commit', 'failed');
+      return {
+        success: false,
+        importedProducts: 0,
+        incompleteProducts: 0,
+        reviewQueue: null,
+        importBatch: null,
+        errors: [{ message: 'You do not have permission to commit imports.' }]
+      };
+    }
+
     var dataset = analysis.dataset;
     var importMode = analysis.importMode;
     var sheetName = analysis.sheetName;

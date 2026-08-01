@@ -169,6 +169,7 @@ var InventoryIntegrityService = (function () {
    * @returns {Object} Repair result
    */
   function repairMissingInventory() {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     var validation = validateInventoryIntegrity();
     var missing = validation.missingInventory;
     var repaired = 0;
@@ -250,6 +251,7 @@ var InventoryIntegrityService = (function () {
    * @returns {Object} Repair result
    */
   function repairDuplicateInventory(productId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     var inventoryService = _getInventoryService();
     if (!inventoryService) {
       return {
@@ -332,6 +334,7 @@ var InventoryIntegrityService = (function () {
    * @returns {Object} Comprehensive repair result
    */
   function repairAllIntegrityIssues() {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     // First, repair missing inventory
     var missingRepair = repairMissingInventory();
 

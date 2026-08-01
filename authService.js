@@ -8,7 +8,10 @@ const AuthService = (function () {
   'use strict';
 
   // ── ROLE DEFINITIONS ────────────────────────────────────
+  // ADR-001 §2: OWNER > ADMIN > STAFF (superset hierarchy).
+  // DEMO is a read-only session mode, never a membership role.
   const ROLES = {
+    OWNER: 'owner',
     ADMIN: 'admin',
     STAFF: 'staff',
     DEMO:  'demo'
@@ -16,19 +19,27 @@ const AuthService = (function () {
 
   // ── PERMISSION MATRIX ───────────────────────────────────
   // Add new permissions here as the app grows.
+  const ADMIN_PERMISSIONS = [
+    'products:view',
+    'products:manage',
+    'inventory:view',
+    'inventory:manage',
+    'orders:view',
+    'orders:create',
+    'orders:manage',
+    'reports:view',
+    'users:manage',
+    'settings:manage'
+  ];
+
   const ROLE_PERMISSIONS = {
-    [ROLES.ADMIN]: [
-      'products:view',
-      'products:manage',
-      'inventory:view',
-      'inventory:manage',
-      'orders:view',
-      'orders:create',
-      'orders:manage',
-      'reports:view',
-      'users:manage',
-      'settings:manage'
+    // Superset of ADMIN. 'store:manage' is DORMANT — no Owner-specific
+    // UI or workflows exist yet; later phases introduce them.
+    [ROLES.OWNER]: [
+      ...ADMIN_PERMISSIONS,
+      'store:manage'
     ],
+    [ROLES.ADMIN]: [...ADMIN_PERMISSIONS],
     [ROLES.STAFF]: [
       'products:view',
       'orders:view',
@@ -36,10 +47,16 @@ const AuthService = (function () {
       'orders:manage'
     ],
     [ROLES.DEMO]: [
+      'dashboard:view',
       'products:view',
       'inventory:view',
       'orders:view',
-      'orders:create',
+      'purchases:view',
+      'suppliers:view',
+      'customers:view',
+      'categories:view',
+      'history:view',
+      'import:view',
       'reports:view'
     ]
   };
@@ -53,6 +70,11 @@ const AuthService = (function () {
   // Maps Firebase UID → { role, displayName }
   // In production, replace with Firestore user document lookup.
   const STORAGE_KEY = 'storepilot_user_profiles';
+
+  // Accounts that are always treated as ADMIN regardless of the stored
+  // profile. Kept explicit so privileged accounts can never be demoted
+  // by a profile edit.
+  const ADMIN_EMAILS = ['storepilot.rf@gmail.com'];
 
   function _loadProfiles() {
     try {
@@ -80,6 +102,69 @@ const AuthService = (function () {
     _saveProfiles(profiles);
   }
 
+  // ── ROLE RESOLUTION ─────────────────────────────────────
+  // ADR-001 §4: a user's role is per-store, sourced from the
+  // membership layer. Legacy storage (ADMIN_EMAILS + profile role)
+  // remains the fallback until the migration is complete.
+
+  function _getActiveStoreId() {
+    if (typeof StoreService !== 'undefined' && StoreService.DEFAULT_STORE_ID) {
+      return StoreService.DEFAULT_STORE_ID;
+    }
+    return 'store_001';
+  }
+
+  function _getMembershipRole(uid) {
+    try {
+      if (typeof MembershipService === 'undefined') return null;
+      return MembershipService.getActiveRole(_getActiveStoreId(), uid) || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function _isDemoAccount(email) {
+    return typeof APP_CONFIG !== 'undefined' && APP_CONFIG.demoMode &&
+      APP_CONFIG.demoMode.email &&
+      String(APP_CONFIG.demoMode.email).toLowerCase() === String(email || '').toLowerCase();
+  }
+
+  function _resolveRole(fbUser) {
+    const email = (fbUser.email || '').toLowerCase();
+    const profile = _getProfile(fbUser.uid);
+
+    // Demo is a read-only session mode and always wins.
+    if (profile && profile.role === ROLES.DEMO) return ROLES.DEMO;
+
+    // Bootstrap admin override — kept so privileged accounts can never
+    // be demoted by a stray profile/membership edit (legacy behavior).
+    if (ADMIN_EMAILS.indexOf(email) !== -1) return ROLES.ADMIN;
+
+    // Memberships are the source of truth for store roles (ADR-001 §4).
+    const membershipRole = _getMembershipRole(fbUser.uid);
+    if (membershipRole) return membershipRole;
+
+    // Legacy fallbacks (removed only after the migration completes):
+    if (profile && profile.role) return profile.role;
+    return ROLES.STAFF;
+  }
+
+  // Mirror the resolved role into the membership layer so memberships
+  // become authoritative for subsequent sessions. Skipped for the demo
+  // account (demo is never a membership role).
+  function _mirrorMembership(fbUser, role) {
+    try {
+      if (role === ROLES.DEMO) return;
+      if (_isDemoAccount(fbUser.email)) return;
+      if (typeof MembershipService === 'undefined') return;
+      const storeId = _getActiveStoreId();
+      if (MembershipService.getActiveRole(storeId, fbUser.uid)) return;
+      MembershipService.ensureMembership(storeId, fbUser.uid, role);
+    } catch (e) {
+      ErrorLogger.warn('Membership mirror failed', { module: 'AuthService', fn: '_mirrorMembership' });
+    }
+  }
+
   // ── INITIALIZATION ──────────────────────────────────────
 
   function init() {
@@ -95,11 +180,14 @@ const AuthService = (function () {
       firebase.auth().onAuthStateChanged(function (fbUser) {
         if (fbUser) {
           const profile = _getProfile(fbUser.uid);
+          const email = fbUser.email || '';
+          const role = _resolveRole(fbUser);
+          _mirrorMembership(fbUser, role);
           _currentUser = {
             uid:           fbUser.uid,
-            email:         fbUser.email || '',
+            email:         email,
             displayName:   fbUser.displayName || (profile && profile.displayName) || '',
-            role:          (profile && profile.role) || ROLES.STAFF
+            role:          role
           };
           ErrorLogger.info('User authenticated: ' + _currentUser.email, { module: 'AuthService', fn: 'onAuthStateChanged', currentView: _currentUser.role });
         } else {
@@ -233,7 +321,8 @@ const AuthService = (function () {
   function canManageSettings()    { return hasPermission('settings:manage'); }
 
   function isAdmin() {
-    return _currentUser && _currentUser.role === ROLES.ADMIN;
+    // OWNER is a superset of ADMIN — existing admin gates keep working.
+    return _currentUser && (_currentUser.role === ROLES.ADMIN || _currentUser.role === ROLES.OWNER);
   }
 
   function isStaff() {
@@ -242,6 +331,23 @@ const AuthService = (function () {
 
   function isDemo() {
     return _currentUser && _currentUser.role === ROLES.DEMO;
+  }
+
+  /**
+   * Read-only accounts (currently the DEMO role) must never modify
+   * application data. All service-level mutators and the storage/DB
+   * backstops use this as the single source of truth.
+   */
+  function isReadOnly() {
+    return isDemo();
+  }
+
+  /**
+   * Whether the current user may perform write operations.
+   * Denied for read-only roles; allowed for everyone else.
+   */
+  function canWrite() {
+    return !isReadOnly();
   }
 
   function isDemoModeEnabled() {
@@ -254,6 +360,11 @@ const AuthService = (function () {
   function setUserRole(uid, role) {
     if (!isAdmin()) {
       ErrorLogger.warn('Non-admin attempted setUserRole', { module: 'AuthService', fn: 'setUserRole' });
+      return false;
+    }
+    if (role === ROLES.OWNER) {
+      // DORMANT: Owner assignment arrives with the ownership phase.
+      ErrorLogger.warn('Owner assignment is dormant', { module: 'AuthService', fn: 'setUserRole' });
       return false;
     }
     if (ROLES[role.toUpperCase()] !== role && !ROLE_PERMISSIONS[role]) {
@@ -294,6 +405,8 @@ const AuthService = (function () {
     isAdmin:             isAdmin,
     isStaff:             isStaff,
     isDemo:              isDemo,
+    isReadOnly:          isReadOnly,
+    canWrite:            canWrite,
     isDemoModeEnabled:   isDemoModeEnabled,
 
     // Listeners

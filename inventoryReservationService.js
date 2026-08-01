@@ -318,6 +318,7 @@ var InventoryReservationService = (function () {
    * @returns {Object} Clear result
    */
   function clearReservation(productId, reference, variantId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     // Validate product ID
     if (!productId) {
       return {

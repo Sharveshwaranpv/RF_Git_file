@@ -52,6 +52,7 @@ var ImportHistoryService = (function () {
    * Save history records to localStorage.
    */
   function _save() {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(_records));
     } catch (e) {
@@ -103,6 +104,7 @@ var ImportHistoryService = (function () {
    * @returns {Object} Created history record
    */
   function createHistoryRecord(opts) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     opts = opts || {};
     var now = new Date();
 
@@ -221,6 +223,7 @@ var ImportHistoryService = (function () {
    * @returns {boolean} True if deleted, false if not found
    */
   function deleteHistoryRecord(historyId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return false;
     var idx = _records.findIndex(function (r) { return r.id === historyId; });
     if (idx === -1) return false;
 
@@ -236,6 +239,7 @@ var ImportHistoryService = (function () {
    * @returns {number} Number of records removed
    */
   function clearHistory() {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return;
     var count = _records.length;
     _records = [];
     _nextId = 1;

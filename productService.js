@@ -336,7 +336,9 @@ const ProductService = (function () {
           item.rack = item.rack.split('-')[0];
         }
       });
-      localStorage.setItem('rackfinder_product_database', JSON.stringify(dbToUse));
+      if (typeof AuthService === 'undefined' || AuthService.canWrite()) {
+        localStorage.setItem('rackfinder_product_database', JSON.stringify(dbToUse));
+      }
     }
 
     if (dbToUse) {
@@ -391,7 +393,9 @@ const ProductService = (function () {
 
       // Persist to localStorage as cache (so next load is instant)
       // Store the raw Firestore docs so _ensureCache can re-populate from them
-      localStorage.setItem('rackfinder_product_database_firestore', JSON.stringify(result.docs));
+      if (typeof AuthService === 'undefined' || AuthService.canWrite()) {
+        localStorage.setItem('rackfinder_product_database_firestore', JSON.stringify(result.docs));
+      }
 
       return true;
     } catch (e) {
@@ -526,6 +530,7 @@ const ProductService = (function () {
   }
 
   function saveProductsToDB() {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return;
     const list = Array.from(_productCache.values());
     const rawList = list.map(p => {
       const numId = _legacyNumericId(p);
@@ -720,6 +725,7 @@ const ProductService = (function () {
   }
 
   function setProductVariant(productId, variant) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return false;
     const product = getProduct(productId);
     if (!product) return false;
     product.currentVariant = variant || null;
@@ -890,6 +896,7 @@ const ProductService = (function () {
   }
 
   function updateUnitPrice(productId, unitId, newPrice) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return false;
     const product = getProduct(productId);
     if (!product) return false;
 
@@ -936,6 +943,12 @@ const ProductService = (function () {
     var isIncompleteImport = productData._isIncompleteImport === true;
 
     // ── Authorization ──
+    // Read-only (demo) sessions may not create products through any path,
+    // including incomplete imports.
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+      ErrorLogger.warn('Read-only session cannot create products', { module: 'ProductService', fn: 'createProduct' });
+      return null;
+    }
     // Incomplete imports bypass auth — products are saved as inactive for later completion.
     if (!isIncompleteImport && typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
       ErrorLogger.warn('Unauthorized product creation attempt', { module: 'ProductService', fn: 'createProduct' });

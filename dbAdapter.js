@@ -32,6 +32,30 @@ const DBAdapter = (function () {
     return _firestoreAvailable && !!_db;
   }
 
+  // ── READ-ONLY BACKSTOP ─────────────────────────────────
+  // Final line of defense: even if a mutator is invoked directly from
+  // DevTools (bypassing UI and service checks), no business data may be
+  // persisted by a read-only (DEMO) user. Only meta collections that
+  // exist purely for logging/auditing are exempt.
+  const META_COLLECTIONS = new Set(['error', 'audit']);
+  let _readOnlyWarned = false;
+
+  function _isReadOnly() {
+    return typeof AuthService !== 'undefined' &&
+      typeof AuthService.isReadOnly === 'function' &&
+      AuthService.isReadOnly();
+  }
+
+  function _deniedReadOnly(collection) {
+    if (!_isReadOnly()) return false;
+    if (collection && META_COLLECTIONS.has(collection)) return false;
+    if (!_readOnlyWarned) {
+      _readOnlyWarned = true;
+      console.warn('[DBAdapter] Read-only mode active — write to "' + (collection || '?') + '" blocked.');
+    }
+    return true;
+  }
+
   // ── INTERNAL HELPERS ──────────────────────────────────────
 
   function _key(path) {
@@ -112,6 +136,7 @@ const DBAdapter = (function () {
   }
 
   function write(collection, id, data) {
+    if (_deniedReadOnly(collection)) return null;
     const all = _getAll(collection);
     const idx = all.findIndex(doc => doc.id === id);
     const now = new Date().toISOString();
@@ -129,6 +154,7 @@ const DBAdapter = (function () {
   }
 
   function remove(collection, id) {
+    if (_deniedReadOnly(collection)) return false;
     const all = _getAll(collection);
     const filtered = all.filter(doc => doc.id !== id);
     if (filtered.length === all.length) return false;
@@ -139,6 +165,7 @@ const DBAdapter = (function () {
   function batchWrite(operations) {
     try {
       operations.forEach(op => {
+        if (_deniedReadOnly(op.collection)) return;
         write(op.collection, op.id, op.data);
       });
       return true;
@@ -149,6 +176,7 @@ const DBAdapter = (function () {
   }
 
   function seed(collection, documents) {
+    if (_deniedReadOnly(collection)) return 0;
     _setAll(collection, documents);
     return documents.length;
   }
@@ -158,6 +186,7 @@ const DBAdapter = (function () {
   }
 
   function clearAll() {
+    if (_deniedReadOnly('__all__')) return;
     const keys = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
@@ -206,6 +235,7 @@ const DBAdapter = (function () {
    */
   async function writeToFirestore(collection, id, data) {
     if (!_firestoreAvailable || !_db) return false;
+    if (_deniedReadOnly(collection)) return false;
 
     try {
       await _db.collection(collection).doc(id).set(data, { merge: true });
@@ -222,6 +252,7 @@ const DBAdapter = (function () {
    */
   async function seedCollectionToFirestore(collection, documents) {
     if (!_firestoreAvailable || !_db) return 0;
+    if (_deniedReadOnly(collection)) return 0;
 
     // Firestore batch limit is 500 — chunk if needed
     const BATCH_SIZE = 500;

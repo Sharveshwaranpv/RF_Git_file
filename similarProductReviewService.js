@@ -287,6 +287,7 @@ var SimilarProductReviewService = (function () {
    * @returns {Object} Resolution result
    */
   function resolveSimilarProduct(opts) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     opts = opts || {};
     var action = opts.action;
 

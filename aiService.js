@@ -48,6 +48,7 @@ const AIService = (function () {
   // ── SUGGESTION MANAGEMENT ──────────────────────────────
 
   function createSuggestion(type, entityId, currentData, suggestedData, reason, confidence) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     const s = Schema.Suggestion({
       id: 'sug_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9),
       type: type,
@@ -92,6 +93,7 @@ const AIService = (function () {
   // Reject: mark as rejected, discard.
 
   function approveSuggestion(id, userId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     const s = getSuggestion(id);
     if (!s || s.status !== Schema.SUGGESTION_STATUS.PENDING) return null;
 
@@ -112,6 +114,7 @@ const AIService = (function () {
   }
 
   function rejectSuggestion(id, userId, reason) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     const s = getSuggestion(id);
     if (!s || s.status !== Schema.SUGGESTION_STATUS.PENDING) return null;
 

@@ -47,6 +47,7 @@ const ImportBatchService = (function () {
   }
 
   function _save() {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(_batches));
     } catch (e) {
@@ -127,6 +128,7 @@ const ImportBatchService = (function () {
    * @returns {Object} The created batch record
    */
   function createImportBatch(opts) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     const batch = _createBatchRecord(opts);
     _batches.push(batch);
     _save();
@@ -142,6 +144,7 @@ const ImportBatchService = (function () {
    * @returns {Object|null} Updated batch or null if not found
    */
   function updateImportBatch(batchId, updates) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     const batch = _batches.find(b => b.id === batchId);
     if (!batch) return null;
 
@@ -205,6 +208,7 @@ const ImportBatchService = (function () {
    * @param {Array<string>} productIds
    */
   function addProductReferences(batchId, productIds) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     const batch = _batches.find(b => b.id === batchId);
     if (!batch) return null;
 
@@ -281,6 +285,7 @@ const ImportBatchService = (function () {
    * @returns {boolean}
    */
   function deleteImportBatch(batchId) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return false;
     const idx = _batches.findIndex(b => b.id === batchId);
     if (idx === -1) return false;
     _batches.splice(idx, 1);
@@ -292,6 +297,7 @@ const ImportBatchService = (function () {
    * Clear all batches (for testing).
    */
   function clearAll() {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return;
     _batches = [];
     _nextId = 1;
     _save();

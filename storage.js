@@ -12,6 +12,14 @@ const DEBOUNCE_MS = 300; // collapse saves within 300ms of each other
 let _pendingSave = null;
 let _pendingData = null;
 
+// Read-only (DEMO) users must never persist order changes, even if a
+// mutation is triggered directly from DevTools.
+function _isReadOnly() {
+  return typeof AuthService !== 'undefined' &&
+    typeof AuthService.isReadOnly === 'function' &&
+    AuthService.isReadOnly();
+}
+
 const storage = {
   // ── Load All Data ─────────────────────────────────────────
 
@@ -73,6 +81,7 @@ const storage = {
   // This prevents N writes during rapid stepper taps in the Sales Panel.
 
   saveAll(data) {
+    if (_isReadOnly()) return false;
     _pendingData = data;
     if (_pendingSave) clearTimeout(_pendingSave);
     _pendingSave = setTimeout(() => {
@@ -86,6 +95,7 @@ const storage = {
   // ── Force immediate save (bypass debounce) ────────────────
 
   saveNow(data) {
+    if (_isReadOnly()) return false;
     if (_pendingSave) {
       clearTimeout(_pendingSave);
       _pendingSave = null;
@@ -108,6 +118,7 @@ const storage = {
   // ── Helpers ─────────────────────────────────────────────
 
   clearAll() {
+    if (_isReadOnly()) return;
     localStorage.removeItem(STORAGE_KEY);
     DBAdapter.clearAll();
   },
@@ -128,6 +139,7 @@ const storage = {
 
 function _saveImmediate(data) {
   if (!data) return false;
+  if (_isReadOnly()) return false;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
     if (data.orders) {

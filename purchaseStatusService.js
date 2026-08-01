@@ -118,6 +118,7 @@ const PurchaseStatusService = (function () {
    * @returns {Object} {success, purchase, previousStatus, newStatus, error}
    */
   function updateStatus(purchaseId, newStatus, metadata) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     if (!purchaseId) {
       return {
         success: false,

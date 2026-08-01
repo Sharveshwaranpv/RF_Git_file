@@ -233,6 +233,11 @@ function initServices() {
 
 document.addEventListener('DOMContentLoaded', () => {
   initServices();
+  // Seed the default store so the membership/auth layer has a tenant
+  // to attach to. Inert: no-op when store_001 already exists.
+  if (typeof StoreService !== 'undefined') {
+    StoreService.ensureDefaultStore();
+  }
   const saved = storage.loadAll();
   OrderManager.init(saved);
   if (typeof ProductStatsService !== 'undefined') ProductStatsService.init();
@@ -379,50 +384,158 @@ window._resetPageDirty = function() {
 
 // ── AUTH STATE MANAGEMENT ─────────────────────────────────
 
+// ── PHASE 3: ONBOARDING ROUTING ───────────────────────────
+// Authenticated routing:
+//   • 0 memberships    → Onboarding (Create / Join)
+//   • 1 membership     → enter that store automatically
+//   • >1 memberships   → Store selector (placeholder)
+// Demo always bypasses straight into the app.
+let _activeStoreId = null;
+
+function _getActiveStoreId() {
+  return _activeStoreId;
+}
+
+// Legacy migration safety net: an authenticated non-demo user with a
+// legacy profile (pre-membership era) but no membership yet keeps access
+// to the default store, so current users never lose access.
+function _ensureLegacyAccess(user) {
+  const memberships = (typeof MembershipService !== 'undefined')
+    ? (MembershipService.getMembershipsForUser(user.uid) || []) : [];
+  if (memberships.length > 0) return memberships;
+  if (typeof MembershipService === 'undefined' || typeof StoreService === 'undefined') return memberships;
+
+  const legacy = (typeof AuthService !== 'undefined' && AuthService.getUserProfile)
+    ? AuthService.getUserProfile(user.uid) : null;
+  if (legacy) {
+    const m = MembershipService.ensureMembership(StoreService.DEFAULT_STORE_ID, user.uid, MembershipService.ROLES.STAFF);
+    if (m) memberships.push(m);
+  }
+  return memberships;
+}
+
+function _resolveStoreRouting(user) {
+  // Users without a uid (legacy/synthetic sessions) always enter the app
+  // directly — routing by memberships only applies to real Firebase users.
+  if (!user || !user.uid) return { target: 'enter', storeIds: [] };
+  let memberships = [];
+  try {
+    memberships = _ensureLegacyAccess(user);
+  } catch (e) {
+    memberships = [];
+  }
+  if (!memberships.length) return { target: 'onboarding', storeIds: [] };
+  if (memberships.length === 1) {
+    _activeStoreId = memberships[0].storeId;
+    return { target: 'enter', storeId: memberships[0].storeId };
+  }
+  _activeStoreId = memberships[0].storeId;
+  return { target: 'selector', storeIds: memberships.map(function (m) { return m.storeId; }) };
+}
+
+function _renderStoreSelector(storeIds) {
+  const listEl = document.getElementById('storeSelectorList');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+  storeIds.forEach(function (sid) {
+    const store = StoreService.getStore(sid);
+    const row = document.createElement('div');
+    row.setAttribute('data-store-id', sid);
+    row.style.cssText = 'padding:10px 12px; border:1px solid var(--border-md); border-radius:var(--radius-sm); font-size:13px; color:var(--text); background:var(--surface); text-align:center;';
+    row.textContent = ((store && store.name) || sid) + '  ·  ' + ((store && store.code) || '');
+    listEl.appendChild(row);
+  });
+}
+
 function _onAuthStateChanged(user) {
   const loginScreen = document.getElementById('authLoginScreen');
   const mainContent = document.querySelector('.main-content');
   const sidebar = document.querySelector('.sidebar');
   const demoBanner = document.getElementById('demoModeBanner');
+  const onboardingScreen = document.getElementById('onboardingScreen');
+  const selectorScreen = document.getElementById('storeSelectorScreen');
 
   if (user) {
-    // Authenticated — hide login, show app
+    const isDemo = typeof AuthService !== 'undefined' && AuthService.isDemo();
+    const isAdmin = typeof AuthService !== 'undefined' && AuthService.isAdmin();
+
+    // Phase 3 routing: demo always bypasses; others route by memberships.
+    let target = 'enter';
+    if (!isDemo) {
+      const routing = _resolveStoreRouting(user);
+      target = routing.target;
+      if (target === 'selector') {
+        _renderStoreSelector(routing.storeIds);
+      }
+    }
+    const entered = target === 'enter';
+
+    // Hide login; show the routed screen
     if (loginScreen) loginScreen.style.display = 'none';
-    if (mainContent) mainContent.style.display = '';
-    if (sidebar) sidebar.style.display = '';
+    if (onboardingScreen) onboardingScreen.style.display = target === 'onboarding' ? 'flex' : 'none';
+    if (selectorScreen) selectorScreen.style.display = target === 'selector' ? 'flex' : 'none';
+    if (mainContent) mainContent.style.display = entered ? '' : 'none';
+    if (sidebar) sidebar.style.display = entered ? '' : 'none';
 
     // Hide admin-only sidebar items for staff
-    const isAdmin = typeof AuthService !== 'undefined' && AuthService.isAdmin();
     const catManageBtn = document.getElementById('sidebarManageCategories');
-    if (catManageBtn) catManageBtn.style.display = isAdmin ? '' : 'none';
+    if (catManageBtn) catManageBtn.style.display = (entered && isAdmin) ? '' : 'none';
 
     // Show user info in sidebar
     const userInfo = document.getElementById('authUserInfo');
     if (userInfo) {
       userInfo.textContent = user.email + ' (' + user.role + ')';
-      userInfo.style.display = 'block';
+      userInfo.style.display = entered ? 'block' : 'none';
     }
 
     // Show demo mode banner if user has demo role
-    const isDemo = typeof AuthService !== 'undefined' && AuthService.isDemo();
-    if (demoBanner) {
-      demoBanner.style.display = isDemo ? '' : 'none';
-    }
-    if (mainContent) {
-      mainContent.style.paddingTop = isDemo ? '36px' : '';
-    }
+    if (demoBanner) demoBanner.style.display = isDemo ? '' : 'none';
+    if (mainContent) mainContent.style.paddingTop = isDemo ? '36px' : '';
+    _applyReadOnlyUI();
+    const importBtn = document.getElementById('sidebarImportCenter');
+    if (importBtn) importBtn.style.display = isDemo ? 'none' : '';
   } else {
     // Not authenticated — show login, hide app
     if (loginScreen) loginScreen.style.display = 'flex';
+    if (onboardingScreen) onboardingScreen.style.display = 'none';
+    if (selectorScreen) selectorScreen.style.display = 'none';
     if (mainContent) mainContent.style.display = 'none';
     if (sidebar) sidebar.style.display = 'none';
     if (demoBanner) demoBanner.style.display = 'none';
     if (mainContent) mainContent.style.paddingTop = '';
+    _applyReadOnlyUI();
+    const importBtn = document.getElementById('sidebarImportCenter');
+    if (importBtn) importBtn.style.display = '';
     // Close workspace if open
     const ws = document.getElementById('orderWorkspace');
     if (ws) ws.style.display = 'none';
+    _activeStoreId = null;
   }
 }
+
+window._onboardingCreateStore = function () {
+  const user = typeof AuthService !== 'undefined' ? AuthService.getCurrentUser() : null;
+  if (!user) return;
+  if (AuthService.isDemo()) return;
+
+  const store = StoreService.createStore({
+    name: 'My Hardware Store',
+    ownerUid: user.uid
+  });
+  if (store) {
+    _activeStoreId = store.id;
+    _onAuthStateChanged(AuthService.getCurrentUser());
+  }
+};
+
+window._onboardingJoinStore = function () {
+  // Invitations arrive in a later phase — this is a placeholder.
+  const notice = document.getElementById('onboardingNotice');
+  if (notice) {
+    notice.textContent = 'Joining an existing store is coming soon.';
+    notice.style.display = 'block';
+  }
+};
 
 window._authLogin = function () {
   const email = document.getElementById('authEmail').value.trim();
@@ -936,6 +1049,10 @@ window._resetOrderChosenForSession = function () {
 };
 
 window._createOrderAndAdd = function () {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot create orders.', 'error');
+    return;
+  }
   const order = OrderManager.createOrder({ customerName: '', phone: '', notes: '' });
   storage.saveAll(OrderManager.toJSON());
   
@@ -1277,6 +1394,10 @@ window._wsSelectOrder = function (orderId) {
 };
 
 window._wsCreateNewOrder = function () {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot create orders.', 'error');
+    return;
+  }
   const order = OrderManager.createOrder({ customerName: '', phone: '', notes: '' });
   storage.saveAll(OrderManager.toJSON());
   OrderManager.setCurrentOrder(order.id);
@@ -1288,16 +1409,28 @@ window._wsCreateNewOrder = function () {
 };
 
 window._wsRemoveItem = function (orderId, productId, unitId, grade) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    return;
+  }
   removeItem(orderId, productId, unitId, grade);
   renderOrderWorkspace();
 };
 
 window._wsStepItemQty = function (orderId, productId, unitId, grade, delta) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    return;
+  }
   stepItemQty(orderId, productId, unitId, grade, delta);
   renderOrderWorkspace();
 };
 
 window._onTotalPriceEdit = function (orderId, productId, unitId, grade, newTotalPrice) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    return;
+  }
   const activeGrade = grade || null;
   const updated = OrderManager.updateItemTotalPrice(orderId, productId, unitId, activeGrade, newTotalPrice);
   if (updated) {
@@ -1325,6 +1458,10 @@ window._wsCheckout = function () {
 // ── NEW ORDER ─────────────────────────────────────────────
 
 function openNewOrder() {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot create orders.', 'error');
+    return;
+  }
   const order = OrderManager.createOrder({ customerName: '', phone: '', notes: '' });
   storage.saveAll(OrderManager.toJSON());
   UIRenderer.showToast(`Order ${order.ref} created`, 'success');
@@ -1344,6 +1481,10 @@ function getWalkInName() {
 }
 
 function handleCreateOrder() {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    return;
+  }
   const name = document.getElementById('newOrderName').value.trim();
   const phone = document.getElementById('newOrderPhone').value.trim();
   const notes = document.getElementById('newOrderNotes').value.trim();
@@ -1388,6 +1529,10 @@ function handleSkipCustomerDetails() {
 // ── NEW ORDER FROM DETAIL (Task 2) ────────────────────────
 
 function openNewOrderFromDetail() {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot create orders.', 'error');
+    return;
+  }
   const newOrder = OrderManager.createOrder({ customerName: '', phone: '', notes: '' });
   storage.saveAll(OrderManager.toJSON());
   UIRenderer.showToast(`Order ${newOrder.ref} created`, 'success');
@@ -1531,6 +1676,10 @@ window._renderTrashPanel = renderTrashPanel;
 
 // Restore a single order (existing per-item button)
 window._restoreOrder = function (orderId) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    return;
+  }
   OrderManager.restoreOrder(orderId);
   storage.saveAll(OrderManager.toJSON());
   UIRenderer.showToast('Order restored', 'success');
@@ -1539,6 +1688,10 @@ window._restoreOrder = function (orderId) {
 
 // Single-item permanent delete (per-item Delete button)
 window._permanentlyDeleteSingle = function (orderId) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    return;
+  }
   if (!confirm('Permanently delete this order? This cannot be undone.')) return;
   OrderManager.permanentlyDelete(orderId);
   storage.saveAll(OrderManager.toJSON());
@@ -1576,6 +1729,10 @@ function _updateDeleteSelectedBtn(anyChecked) {
 }
 
 window._deleteSelected = function () {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    return;
+  }
   const checked = [...document.querySelectorAll('.trash-item-check:checked')];
   if (!checked.length) return;
 
@@ -1620,6 +1777,10 @@ function _updateHistoryDeleteSelectedBtn(anyChecked) {
 }
 
 window._deleteHistorySelected = function () {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    return;
+  }
   const checked = [...document.querySelectorAll('.history-item-check:checked')];
   if (!checked.length) return;
 
@@ -1640,6 +1801,10 @@ window._deleteHistorySelected = function () {
 // ── STATUS MANAGEMENT ─────────────────────────────────────
 
 function setOrderStatus(orderId, newStatus) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    return;
+  }
   // Close any open dropdown
   _closeAllStatusDropdowns();
 
@@ -1718,6 +1883,10 @@ window._cycleStatus = function(orderId) {
 // ── DELETE ORDER ──────────────────────────────────────────
 
 function deleteOrder(orderId) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    return;
+  }
   if (!confirm('Move this order to trash?')) return;
 
   OrderManager.deleteOrder(orderId);
@@ -1759,6 +1928,10 @@ window._toggleOrderExpand = function (orderId) {
 };
 
 window._deleteOrderFromList = function (orderId) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    return;
+  }
   if (confirm('Move this order to trash? (Auto-deleted after 3 days)')) {
     OrderManager.deleteOrder(orderId);
     storage.saveNow(OrderManager.toJSON());
@@ -2000,12 +2173,20 @@ window._listChangeUnit = function (orderId, productId, oldUnit, grade, newUnit, 
 };
 
 window._detailChangeUnit = function (orderId, productId, oldUnit, grade, newUnit, variantB64) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    return;
+  }
   let variant = null;
   try { variant = variantB64 ? JSON.parse(atob(variantB64)) : null; } catch(e) {}
   changeItemUnit(orderId, productId, oldUnit, grade, newUnit, variant);
 };
 
 window._wsChangeUnit = function (orderId, productId, oldUnit, grade, newUnit, variantB64) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    return;
+  }
   let variant = null;
   try { variant = variantB64 ? JSON.parse(atob(variantB64)) : null; } catch(e) {}
   changeItemUnit(orderId, productId, oldUnit, grade, newUnit, variant);
@@ -2015,16 +2196,28 @@ window._wsChangeUnit = function (orderId, productId, oldUnit, grade, newUnit, va
 // ── LIST VIEW HANDLERS ─────────────────────────────────────
 
 window._listStepQty = function (orderId, productId, unitId, grade, delta) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    return;
+  }
   stepItemQty(orderId, productId, unitId, grade, delta);
 };
 
 window._listRemoveItem = function (orderId, productId, unitId, grade) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    return;
+  }
   removeItem(orderId, productId, unitId, grade);
 };
 
 // ── EDITABLE QTY COMMIT HANDLERS ───────────────────────────
 
 window._detailQtyCommit = function (orderId, productId, unitId, grade, value) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    return;
+  }
   const activeGrade = grade || null;
   const p = ProductService.getProduct(productId);
   const uConf = p ? p.allowedUnits.find(u => u.unitId === unitId) : null;
@@ -2051,6 +2244,10 @@ window._detailQtyCommit = function (orderId, productId, unitId, grade, value) {
 };
 
 window._wsQtyCommit = function (orderId, productId, unitId, grade, value) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    return;
+  }
   const activeGrade = grade || null;
   const newQty = parseInt(value) || 1;
   if (newQty < 1) {
@@ -2479,6 +2676,10 @@ window._onVariantDimChange = function (productId, dimKey, value) {
 // Called when Enter is pressed or Arrow keys change value in an item stepper input.
 // The input's onkeydown already updated its value — we just need to persist it.
 window._onQtyInputCommit = function (input) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    return;
+  }
   const raw = parseInt(input.value, 10);
   const safe = isNaN(raw) || raw < 1 ? 1 : raw;
   input.value = safe;
@@ -2529,6 +2730,10 @@ let _modalAddPending = false;
 
 window._modalQtyCommitAndAdd = function () {
   if (_modalAddPending) return;
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot add items.', 'error');
+    return;
+  }
   if (!selectedProduct) return;
   _modalAddPending = true;
 
@@ -2551,6 +2756,10 @@ window._modalQtyCommitAndAdd = function () {
 };
 
 window._wsEditCustomerNamePrompt = function (orderId) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    return;
+  }
   const order = OrderManager.getOrder(orderId);
   if (!order) return;
   const currentName = order.customerName || '';
@@ -4785,6 +4994,10 @@ window._replaceImportFile = function () {
 };
 
 function processImportFile(file) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — importing is not available.', 'error');
+    return;
+  }
   // Validate file type
   var ext = file.name.split('.').pop().toLowerCase();
   if (ext !== 'xlsx' && ext !== 'csv') {
@@ -5098,6 +5311,10 @@ function runHeaderDetection() {
 var autoHeaderMatches = [];
 
 window._onImportContinue = async function() {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — importing is not available.', 'error');
+    return;
+  }
   if (!importedFile || !importedFile.workbook) {
     UIRenderer.showToast('No workbook loaded.', 'error');
     return;
@@ -5195,6 +5412,71 @@ if (document.readyState === 'loading') {
 } else {
   setupImportDragDrop();
 }
+
+// ── READ-ONLY (DEMO) CLICK GUARD ─────────────────────────
+// In demo mode, swallow clicks that would trigger write actions.
+// Elements marked with data-write-allowed are always exempt.
+// Curated list of write handler identifiers (substrings). View/navigation
+// handlers (e.g. _showImportCenter, _openProductImport, _showProductDetails)
+// are intentionally NOT matched.
+var _readOnlyWriteTriggers = [
+  'wsCreateNewOrder', 'createOrderAndAdd', 'openNewOrderFromDetail',
+  'pmOpenAddModal', 'pmSaveProduct', 'pmDuplicateProduct',
+  'pmToggleArchiveProduct', 'pmDeleteProduct', 'pmBulkArchive', 'pmBulkDelete',
+  'catAdd', 'catSave', 'catDelete', 'catEdit', 'catToggle',
+  'handleNewPurchaseOrder', 'saveNewPurchaseOrder', 'addSelectedProductToPO',
+  'updatePOItemQty', 'updatePOItemCost', 'removePOItem', 'placePurchaseOrder',
+  'cancelPurchaseOrder', 'openReceiveGoodsModal', 'confirmReceiveGoods',
+  'confirmReceipt', 'handleNewSupplier', 'saveNewSupplier', 'deleteSupplier',
+  'onImportContinue', 'confirmImport', 'btnConfirmImport',
+  'deleteHistorySelected', 'moveToTrash', 'restoreOrder',
+  'permanentlyDelete', 'permanentlyDeleteSingle',
+  'wsRemoveItem', 'wsStepItemQty', 'wsEditCustomerNamePrompt',
+  'onTotalPriceEdit', 'stepItemQty', 'modalQtyCommitAndAdd', 'stepModalQty',
+  'setOrderStatus', 'addToList', 'handleAddToOrder'
+];
+
+function _isReadOnlyWriteHandler(handler) {
+  var h = (handler || '').toLowerCase();
+  for (var i = 0; i < _readOnlyWriteTriggers.length; i++) {
+    if (h.indexOf(_readOnlyWriteTriggers[i].toLowerCase()) !== -1) return true;
+  }
+  return false;
+}
+
+function _markReadOnlyWriteControl(el) {
+  if (!el || el.dataset.writeAllowed !== undefined) return;
+  if (el.classList.contains('readonly-write')) return;
+  if (_isReadOnlyWriteHandler(el.getAttribute('onclick'))) {
+    el.classList.add('readonly-write');
+  }
+}
+
+// Apply dimming to write controls on login and as new content renders.
+var _readOnlyObserver = null;
+function _applyReadOnlyUI() {
+  var ro = typeof AuthService !== 'undefined' && AuthService.isReadOnly();
+  document.body.classList.toggle('readonly-mode', ro);
+  if (_readOnlyObserver) { _readOnlyObserver.disconnect(); _readOnlyObserver = null; }
+  if (!ro) return;
+  document.querySelectorAll('[onclick]').forEach(_markReadOnlyWriteControl);
+  _readOnlyObserver = new MutationObserver(function () {
+    document.querySelectorAll('[onclick]:not(.readonly-write)').forEach(_markReadOnlyWriteControl);
+  });
+  _readOnlyObserver.observe(document.body, { childList: true, subtree: true });
+}
+
+document.addEventListener('click', function (e) {
+  if (typeof AuthService === 'undefined' || !AuthService.isReadOnly()) return;
+  var el = e.target && e.target.closest ? e.target.closest('[onclick]') : null;
+  if (!el) return;
+  if (el.dataset.writeAllowed !== undefined) return;
+  if (_isReadOnlyWriteHandler(el.getAttribute('onclick'))) {
+    e.preventDefault();
+    e.stopPropagation();
+    UIRenderer.showToast('Demo mode is read-only.', 'error');
+  }
+}, true);
 
 function getProductStatusInfo(p) {
   if (!p.isActive) {
@@ -5510,6 +5792,10 @@ window._filterInventoryTable = function () {
 };
 
 window._updateInvProduct = function (productId, field, value) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    return;
+  }
   const p = ProductService.getProduct(productId);
   if (!p) return;
 
@@ -5530,6 +5816,10 @@ window._updateInvProduct = function (productId, field, value) {
 };
 
 window._updateInvLocation = function (productId, value) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    return;
+  }
   const p = ProductService.getProduct(productId);
   if (!p) return;
   
@@ -5549,6 +5839,10 @@ window._updateInvLocation = function (productId, value) {
 };
 
 window._updateAllowedUnits = function (productId, value) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    return;
+  }
   const p = ProductService.getProduct(productId);
   if (!p) return;
   
@@ -5644,6 +5938,10 @@ function initPMDropdowns() {
 }
 
 window._pmOpenAddModal = function() {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot add products.', 'error');
+    return;
+  }
   document.getElementById('pmModalTitle').textContent = 'Add Product';
   document.getElementById('pmModalSub').textContent = 'Enter details for the new product';
   document.getElementById('pmProductForm').reset();
@@ -5790,6 +6088,10 @@ window._pmCloseProductModal = function() {
 
 window._pmSaveProduct = function(event) {
   event.preventDefault();
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot save products.', 'error');
+    return;
+  }
 
   const productId = document.getElementById('pmProductId').value;
   const name = document.getElementById('pmFormName').value.trim();
@@ -5901,6 +6203,10 @@ window._pmSaveProduct = function(event) {
 };
 
 window._pmDuplicateProduct = function(productId) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    return;
+  }
   const product = ProductService.getProduct(productId);
   if (!product) return;
 
@@ -5934,6 +6240,10 @@ window._pmDuplicateProduct = function(productId) {
 };
 
 window._pmToggleArchiveProduct = function(productId) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    return;
+  }
   const product = ProductService.getProduct(productId);
   if (!product) return;
 
@@ -5944,6 +6254,10 @@ window._pmToggleArchiveProduct = function(productId) {
 };
 
 window._pmDeleteProduct = function(productId) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    return;
+  }
   if (!confirm('Are you sure you want to delete this product?')) return;
   
   ProductService.deleteProduct(productId);
@@ -6033,6 +6347,10 @@ function updatePMBulkBar() {
 }
 
 window._pmBulkArchive = function() {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    return;
+  }
   const count = pmSelectedProductIds.size;
   if (count === 0) return;
   if (!confirm(`Archive ${count} selected product${count !== 1 ? 's' : ''}?`)) return;
@@ -6046,6 +6364,10 @@ window._pmBulkArchive = function() {
 };
 
 window._pmBulkDelete = function() {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    return;
+  }
   const count = pmSelectedProductIds.size;
   if (count === 0) return;
   if (!confirm(`Move ${count} selected product${count !== 1 ? 's' : ''} to History & Trash?`)) return;
@@ -6303,6 +6625,10 @@ function _renderCategoryList() {
 }
 
 window._catAdd = function() {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify categories.', 'error');
+    return;
+  }
   var input = document.getElementById('catAddName');
   var name = (input ? input.value : '').trim();
   if (!name) {
@@ -6322,6 +6648,10 @@ window._catAdd = function() {
 };
 
 window._catEdit = function(categoryId) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify categories.', 'error');
+    return;
+  }
   var cat = CategoryService.getCategory(categoryId);
   if (!cat) return;
 
@@ -6346,6 +6676,10 @@ window._catEdit = function(categoryId) {
 };
 
 window._catToggleActive = function(categoryId) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify categories.', 'error');
+    return;
+  }
   var cat = CategoryService.getCategory(categoryId);
   if (!cat) return;
 
@@ -6360,6 +6694,10 @@ window._catToggleActive = function(categoryId) {
 };
 
 window._catDelete = function(categoryId) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify categories.', 'error');
+    return;
+  }
   if (!confirm('Delete this category? Products using it will keep working.')) return;
 
   var result = CategoryService.deleteCategory(categoryId);
@@ -6373,6 +6711,10 @@ window._catDelete = function(categoryId) {
 };
 
 window._catRestore = function(categoryId) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    UIRenderer.showToast('Demo mode is read-only — you cannot modify categories.', 'error');
+    return;
+  }
   var result = CategoryService.restoreCategory(categoryId);
   if (result) {
     UIRenderer.showToast('Category restored', 'success');

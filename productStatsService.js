@@ -55,6 +55,7 @@ const ProductStatsService = (function () {
   // ── UPDATE (called when order completes) ──────────────────
 
   function updateFromCompletedOrder(order) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return;
     if (!order || !order.items || order.items.length === 0) return;
 
     const productIds = order.items.map(i => i.productId).filter(Boolean);

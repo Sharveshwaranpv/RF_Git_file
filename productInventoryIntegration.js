@@ -245,6 +245,7 @@ var ProductInventoryIntegration = (function () {
    * @returns {Object|null} Created inventory or null
    */
   function ensureInventoryExists(productId, data) {
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
     return _createInventoryForProduct(productId, data);
   }
 
