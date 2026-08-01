@@ -59,6 +59,7 @@ const scrollMemory = {
   orderDetailView: 0,
   searchView: 0,
   historyView: 0,
+  purchasesDashboardView: 0,
 };
 
 // State preservation for Home Page
@@ -121,11 +122,7 @@ function updateSidebarActiveState() {
   }
   const navPurchases = document.getElementById('sidebarPurchases');
   if (navPurchases) {
-    navPurchases.classList.toggle('active', currentView === 'purchasesDashboardView' || currentView === 'purchaseOrderDetailsView');
-  }
-  const navSuppliers = document.getElementById('sidebarSuppliers');
-  if (navSuppliers) {
-    navSuppliers.classList.toggle('active', currentView === 'supplierDashboardView');
+    navPurchases.classList.toggle('active', currentView === 'purchasesDashboardView' || currentView === 'purchaseOrderDetailsView' || currentView === 'supplierDetailsView' || currentView === 'goodsReceiptDetailsView');
   }
 
   // Update category items structure
@@ -154,7 +151,7 @@ function updateSidebarActiveState() {
       const subButtons = wrapper.querySelectorAll('.sidebar-sub-item');
       subButtons.forEach(subBtn => {
         const subName = subBtn.textContent.trim();
-        const isSubActive = productSearchSubcategory === subName || (subName === 'All Paint' && productSearchSubcategory === 'All');
+        const isSubActive = productSearchSubcategory === subName;
         subBtn.classList.toggle('active', isSubActive);
       });
     }
@@ -176,13 +173,12 @@ function renderSidebarCategories() {
     
     let subHtml = '';
     if (c === 'Paint') {
-      const subcats = ['All Paint', 'Interior', 'Exterior', 'Primer'];
+      const subcats = ['Interior', 'Exterior', 'Primer'];
       const isExpanded = isProductView && productSearchCategory === 'Paint';
       
       const subItemsHtml = subcats.map(sc => {
-        const isSubActive = productSearchSubcategory === sc || (sc === 'All Paint' && productSearchSubcategory === 'All');
-        const scValue = sc === 'All Paint' ? 'All' : sc;
-        return `<button class="sidebar-sub-item${isSubActive ? ' active' : ''}" onclick="event.stopPropagation(); window._setProductSubcategory('${scValue}')">${sc}</button>`;
+        const isSubActive = productSearchSubcategory === sc;
+        return `<button class="sidebar-sub-item${isSubActive ? ' active' : ''}" onclick="event.stopPropagation(); window._setProductSubcategory('${sc}')">${sc}</button>`;
       }).join('');
       
       subHtml = `
@@ -197,7 +193,7 @@ function renderSidebarCategories() {
       <div class="sidebar-cat-group">
         <button class="sidebar-item${isActive ? ' active' : ''}" onclick="window._setProductCategory('${c}')" style="display:flex; align-items:center; width:100%;">
           <span>${c}</span>
-          ${c === 'Paint' ? `<i class="ti ti-chevron-down cat-arrow${isActive ? ' open' : ''}" style="font-size:12px; margin-left:auto; transition: transform 0.2s"></i>` : ''}
+          ${c === 'Paint' ? `<i class="ti ti-chevron-right cat-arrow${isActive ? ' open' : ''}" style="font-size:12px; margin-left:auto"></i>` : ''}
         </button>
         ${subHtml}
       </div>`;
@@ -695,7 +691,7 @@ const NavigationManager = {
       crumbs.push('Orders');
     } else if (currentView === 'orderDetailView') {
       crumbs.push('Orders');
-      const order = OrderManager.getOrder(currentOrderId);
+      const order = OrderManager.getCurrentOrder();
       if (order) {
         const displayName = order.customerName || 'Walk-in';
         crumbs.push(`${displayName} #${order.ref || order.id}`);
@@ -704,7 +700,7 @@ const NavigationManager = {
       }
     } else if (currentView === 'searchView') {
       crumbs.push('Orders');
-      const order = OrderManager.getOrder(currentOrderId);
+      const order = OrderManager.getCurrentOrder();
       if (order) {
         const displayName = order.customerName || 'Walk-in';
         crumbs.push(`${displayName} #${order.ref || order.id}`);
@@ -1008,7 +1004,7 @@ function renderActiveOrdersInSelector() {
     const itemsCount = o.items ? o.items.length : 0;
     const dateStr = new Date(o.createdAt).toLocaleDateString();
     return `
-      <div class="order-selector-item" onclick="window._selectOrderAndAdd(${o.id})" style="padding: 10px; border-bottom: 1px solid var(--border); cursor: pointer; display: flex; justify-content: space-between; align-items: center; transition: background 0.1s;">
+      <div class="order-selector-item" onclick="window._selectOrderAndAdd(${o.id})" style="padding: 10px; border-bottom: 1px solid var(--border); cursor: pointer; display: flex; justify-content: space-between; align-items: center; transition: background 0.1s;" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._selectOrderAndAdd(${o.id});}">
         <div>
           <div style="font-weight: 500; font-size: 13px; color: var(--text);">${name}</div>
           <div style="font-size: 11px; color: var(--text-3);">Ref: ${o.ref} · ${dateStr}</div>
@@ -1080,7 +1076,7 @@ function renderOrderWorkspace() {
             <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 130px; display: flex; align-items: center; gap: 4px;">
               <i class="ti ti-file-invoice" aria-hidden="true" style="font-size: 14px; flex-shrink: 0;"></i>
               <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 90px;">${name}</span>
-              <i class="ti ti-pencil" onclick="event.stopPropagation(); window._wsEditCustomerNamePrompt(${o.id})" style="font-size:11px; opacity:0.6; cursor:pointer;" title="Edit name"></i>
+              <i class="ti ti-pencil" onclick="event.stopPropagation(); window._wsEditCustomerNamePrompt(${o.id})" style="font-size:11px; opacity:0.6; cursor:pointer;" title="Edit name" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();window._wsEditCustomerNamePrompt(${o.id});}" aria-label="Edit customer name"></i>
             </span>
             <span style="font-size: 10px; opacity: 0.8; font-family: var(--mono); flex-shrink: 0;">Ref: ${o.ref}</span>
           </button>
@@ -1115,7 +1111,7 @@ function renderOrderWorkspace() {
   if (itemsHeaderEl) {
     itemsHeaderEl.innerHTML = `
       <span>Order Items — ${name}</span>
-      <i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(${order.id})" style="font-size:11px; margin-left:6px; cursor:pointer; opacity:0.6; display:inline-block; vertical-align:middle;" title="Edit customer name"></i>
+      <i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(${order.id})" style="font-size:11px; margin-left:6px; cursor:pointer; opacity:0.6; display:inline-block; vertical-align:middle;" title="Edit customer name" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._wsEditCustomerNamePrompt(${order.id});}" aria-label="Edit customer name"></i>
     `;
   }
   if (totalItemsEl) totalItemsEl.textContent = totalCount;
@@ -1145,14 +1141,14 @@ function renderOrderWorkspace() {
         const unitHtml = unitOpts && allowedUnits.length > 1 && !isCompleted
           ? `<select style="font-size:10px; padding:1px 2px; border:1px solid var(--border); border-radius:3px; background:var(--surface); color:var(--text); font-family:var(--sans); cursor:pointer; height:20px; outline:none;"
               data-variant="${btoa(JSON.stringify(item.variant || ''))}"
-              onchange="window._wsChangeUnit(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value, this.dataset.variant)" onclick="event.stopPropagation();">${unitOpts}</select>`
+              onchange="window._wsChangeUnit(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', this.value, this.dataset.variant)" onclick="event.stopPropagation();">${unitOpts}</select>`
           : `<span class="unit-label" style="font-size: 11px; font-weight: 600; color: var(--text-3); text-transform: lowercase;">${sym}</span>`;
 
         const qtyHtml = !isCompleted
           ? `<input type="number" class="qty-value" value="${item.qty}" min="1" style="min-width:32px; width:auto; font-size: 11px; height:24px; text-align:center; padding:0 4px; border:1px solid var(--border-md); border-radius:3px; background:var(--surface); color:var(--text); font-family:var(--sans); outline:none; -moz-appearance:textfield;"
-              onchange="window._wsQtyCommit(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value)"
-              onkeydown="if(event.key==='ArrowUp'){event.preventDefault();window._wsStepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', 1);}
-                else if(event.key==='ArrowDown'){event.preventDefault();window._wsStepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', -1);}"
+              onchange="window._wsQtyCommit(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', this.value)"
+              onkeydown="if(event.key==='ArrowUp'){event.preventDefault();window._wsStepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', 1);}
+                else if(event.key==='ArrowDown'){event.preventDefault();window._wsStepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', -1);}"
               onclick="event.stopPropagation();" />`
           : `<input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="min-width:28px; width:auto; font-size: 11px; height: 24px; text-align:center; padding:0 2px; -moz-appearance:textfield;" />`;
 
@@ -1166,7 +1162,7 @@ function renderOrderWorkspace() {
                   ₹${unitPrice.toFixed(2)}/${sym}
                 </div>
               </div>
-              ${!isCompleted ? `<button class="order-workspace-item-remove" onclick="event.stopPropagation(); window._wsRemoveItem(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}')" aria-label="Remove item" style="background: transparent; border: none; color: var(--text-3); cursor: pointer; padding: 4px; border-radius: 4px; transition: color 0.15s, background 0.15s;">
+              ${!isCompleted ? `<button class="order-workspace-item-remove" onclick="event.stopPropagation(); window._wsRemoveItem(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}')" aria-label="Remove item" style="background: transparent; border: none; color: var(--text-3); cursor: pointer; padding: 4px; border-radius: 4px; transition: color 0.15s, background 0.15s;">
                 <i class="ti ti-trash" aria-hidden="true" style="font-size: 14px;"></i>
               </button>` : ''}
             </div>
@@ -1174,9 +1170,9 @@ function renderOrderWorkspace() {
             <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
               <div style="display: flex; align-items: center; gap: 4px;">
                 ${!isCompleted ? `<div class="qty-stepper sm">
-                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._wsStepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', -1)">-</button>
+                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._wsStepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', -1)">-</button>
                   ${qtyHtml}
-                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._wsStepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', 1)">+</button>
+                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._wsStepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', 1)">+</button>
                 </div>` : qtyHtml}
                 ${unitHtml}
               </div>
@@ -1187,7 +1183,7 @@ function renderOrderWorkspace() {
                   ${!isCompleted
                     ? `<input type="number" step="0.01" min="0" value="${totalPrice.toFixed(2)}"
                         style="width: 60px; text-align: right; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--border-md); background: var(--surface); color: var(--text); font-family: var(--mono); font-size: 11px; outline: none; height: 24px;"
-                        onchange="window._onTotalPriceEdit(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value)"
+                        onchange="window._onTotalPriceEdit(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', this.value)"
                         onclick="event.stopPropagation();" />`
                     : `<span style="font-family: var(--mono); font-size: 11px;">${totalPrice.toFixed(2)}</span>`}
                 </div>
@@ -1800,6 +1796,7 @@ function openSearch(orderId, isBack = false) {
 
   UIRenderer.renderSearchView(order);
   renderOrderSearchCategories();
+  renderOrderSearchResults();
   updateBackButtonVisibility();
 
   const input = document.getElementById('searchInput');
@@ -1812,9 +1809,6 @@ function openSearch(orderId, isBack = false) {
     });
     setTimeout(() => input.focus(), 100);
   }
-
-  const resultsEl = document.getElementById('searchResults');
-  if (resultsEl) resultsEl.innerHTML = '';
 }
 
 window._openSearch = openSearch;
@@ -1850,16 +1844,17 @@ window._setOrderSearchCategory = function (cat) {
 };
 
 function renderOrderSearchResults() {
-  const shouldShow = orderSearchQuery.trim().length > 0 || orderSearchCategory !== 'All';
   const resultsEl = document.getElementById('searchResults');
-
-  if (!shouldShow) {
-    if (resultsEl) resultsEl.innerHTML = '';
-    return;
-  }
+  if (!resultsEl) return;
 
   SearchManager.setCategory(orderSearchCategory);
-  const results = SearchManager.search(orderSearchQuery);
+  let results = SearchManager.search(orderSearchQuery);
+
+  // If "All" is selected and no search query, sort by priority
+  if (orderSearchCategory === 'All' && !orderSearchQuery.trim()) {
+    results = sortProductsByPriority(results);
+  }
+
   UIRenderer.renderSearchResults('searchResults', results, SearchManager.formatShort, 'window._selectProductForOrder');
 }
 
@@ -1920,7 +1915,7 @@ window.addToList = handleAddToOrder;
 function stepItemQty(orderId, productId, unitId, grade, delta) {
   const activeGrade = grade || null;
   const order = OrderManager.getOrder(orderId);
-  const item = order?.items.find(i => i.productId === productId && i.unit === unitId && i.grade === activeGrade);
+  const item = order?.items.find(i => String(i.productId) === String(productId) && i.unit === unitId && i.grade === activeGrade);
   if (!item) return;
 
   const p = ProductService.getProduct(productId);
@@ -1954,7 +1949,7 @@ window._stepItemQty = stepItemQty;
 function removeItem(orderId, productId, unitId, grade) {
   const activeGrade = grade || null;
   const order = OrderManager.getOrder(orderId);
-  const item = order?.items.find(i => i.productId === productId && i.unit === unitId && i.grade === activeGrade);
+  const item = order?.items.find(i => String(i.productId) === String(productId) && i.unit === unitId && i.grade === activeGrade);
   const name = item ? item.name : 'Item';
 
   OrderManager.removeItem(orderId, productId, unitId, activeGrade);
@@ -2493,11 +2488,11 @@ window._onQtyInputCommit = function (input) {
   const decBtn = stepper.querySelector('.qty-btn');
   if (!decBtn) return;
 
-  const match = decBtn.getAttribute('onclick').match(/_stepItemQty\((\d+),\s*(\d+),\s*'([^']*)',\s*'([^']*)'/);
+  const match = decBtn.getAttribute('onclick').match(/_stepItemQty\((\d+),\s*'([^']*)',\s*'([^']*)',\s*'([^']*)'/);
   if (!match) return;
 
   const orderId = parseInt(match[1], 10);
-  const productId = parseInt(match[2], 10);
+  const productId = match[2];
   const unitId = match[3];
   const grade = match[4] || null;
 
@@ -2513,10 +2508,10 @@ window._onQtyInputBlur = function (input) {
     const stepper = input.closest('.qty-stepper');
     const decBtn = stepper ? stepper.querySelector('.qty-btn') : null;
     if (decBtn) {
-      const match = decBtn.getAttribute('onclick').match(/_stepItemQty\((\d+),\s*(\d+),\s*'([^']*)',\s*'([^']*)'/);
+      const match = decBtn.getAttribute('onclick').match(/_stepItemQty\((\d+),\s*'([^']*)',\s*'([^']*)',\s*'([^']*)'/);
       if (match) {
         const order = OrderManager.getOrder(parseInt(match[1], 10));
-        const item = order?.items.find(i => i.productId === parseInt(match[2], 10) && i.unit === match[3] && i.grade === (match[4] || null));
+        const item = order?.items.find(i => String(i.productId) === String(match[2]) && i.unit === match[3] && i.grade === (match[4] || null));
         input.value = item ? item.qty : 1;
         return;
       }
@@ -2621,13 +2616,14 @@ window._showProductDetails = function (productId) {
 
   // Inventory
   const currentStock = p.currentStock || 0;
-  const reservedStock = 0; // Placeholder
-  const availableStock = currentStock - reservedStock;
 
   document.getElementById('lblDetailsCurrentStock').textContent = currentStock;
   document.getElementById('lblDetailsMinStock').textContent = p.minStock || 5;
-  document.getElementById('lblDetailsReservedStock').textContent = `${reservedStock} (placeholder)`;
-  document.getElementById('lblDetailsAvailableStock').textContent = availableStock;
+  document.getElementById('lblDetailsReservedStock').textContent = '—';
+  // Reservation system has not been implemented yet.
+  // Available Stock currently equals Current Stock.
+  // Update this calculation when the Reservation module is introduced.
+  document.getElementById('lblDetailsAvailableStock').textContent = currentStock;
 
   let inventoryUpdatedStr = '—';
   if (p.updatedAt) {
@@ -2664,6 +2660,33 @@ function getProductInventoryTimeline(productId) {
   if (!p) return [];
 
   const events = [];
+
+  // 0. Immutable Goods Receipt timeline entries (PUR_Task-12).
+  // These are authoritative records written by GoodsReceiptService
+  // at the moment inventory changed; they are never recalculated here.
+  let timelineRecords = [];
+  let purchaseNumbers = {};
+  if (typeof InventoryTimelineService !== 'undefined' && typeof InventoryTimelineService.getEntriesByProduct === 'function') {
+    timelineRecords = InventoryTimelineService.getEntriesByProduct(productId) || [];
+    timelineRecords.forEach(rec => {
+      if (rec.purchaseOrderNumber) purchaseNumbers[rec.purchaseOrderNumber] = true;
+      events.push({
+        date: new Date(rec.createdAt || Date.now()),
+        type: rec.movementType || 'Goods Receipt',
+        qtyChange: rec.quantityChange || 0,
+        resultingStock: rec.newStock,
+        reference: rec.goodsReceiptNumber || rec.referenceNumber || 'GR',
+        performedBy: rec.performedBy || 'System',
+        entryId: rec.id,
+        referenceType: rec.referenceType,
+        supplier: rec.supplier,
+        purchaseOrderNumber: rec.purchaseOrderNumber,
+        goodsReceiptNumber: rec.goodsReceiptNumber,
+        previousStock: rec.previousStock,
+        newStock: rec.newStock
+      });
+    });
+  }
 
   // 1. Check for Import History / Creation
   let initialQty = p.currentStock || 0;
@@ -2717,7 +2740,11 @@ function getProductInventoryTimeline(productId) {
       if (p.importBatchId && batch.batchNumber === p.importBatchId) {
         return;
       }
-      
+      // Skip batches already represented by an immutable timeline entry (PO receipts)
+      if (batch.batchNumber && purchaseNumbers[batch.batchNumber]) {
+        return;
+      }
+
       const isImportBatch = batch.batchNumber && (batch.batchNumber.startsWith('IMPORT') || batch.batchNumber.startsWith('imp_'));
       events.push({
         date: new Date(batch.receivedDate || batch.createdAt || Date.now()),
@@ -2741,12 +2768,17 @@ function getProductInventoryTimeline(productId) {
         else if (mType === 'correction') evType = 'Stock Correction';
         else if (mType === 'purchase') evType = 'Purchase';
         else if (mType === 'sale') evType = 'Sale';
-        
+
+        // Skip purchase movements already represented by an immutable timeline entry
+        if (evType === 'Purchase' && log.metadata && log.metadata.reference && purchaseNumbers[log.metadata.reference]) {
+          return;
+        }
+
         let change = 0;
         if (log.after && log.before) {
           change = (log.after.currentStock || 0) - (log.before.currentStock || 0);
         }
-        
+
         // Skip zero change movements if any
         if (change === 0) return;
 
@@ -2766,6 +2798,7 @@ function getProductInventoryTimeline(productId) {
 
   let runningStock = 0;
   events.forEach(ev => {
+    if (typeof ev.resultingStock === 'number') return; // authoritative for GR entries
     runningStock += ev.qtyChange;
     ev.resultingStock = runningStock;
   });
@@ -2813,11 +2846,38 @@ function renderProductTimeline(productId) {
     let badgeColor = '#3b82f6';
     let badgeBg = '#eff6ff';
     if (ev.type === 'Import') { badgeColor = '#6366f1'; badgeBg = '#e0e7ff'; }
-    else if (ev.type === 'Purchase') { badgeColor = '#10b981'; badgeBg = '#ecfdf5'; }
+    else if (ev.type === 'Purchase' || ev.type === 'Goods Receipt') { badgeColor = '#10b981'; badgeBg = '#ecfdf5'; }
     else if (ev.type === 'Sale') { badgeColor = '#ef4444'; badgeBg = '#fef2f2'; }
     else if (ev.type === 'Manual Adjustment' || ev.type === 'Stock Correction') { badgeColor = '#f59e0b'; badgeBg = '#fffbeb'; }
     else if (ev.type === 'Transfer') { badgeColor = '#8b5cf6'; badgeBg = '#f5f3ff'; }
     else if (ev.type === 'Return') { badgeColor = '#ec4899'; badgeBg = '#fdf2f8'; }
+
+    // Previous → New stock shown for immutable GR entries; running stock otherwise.
+    const stockStr = (typeof ev.previousStock === 'number' && typeof ev.newStock === 'number')
+      ? ev.previousStock + ' → ' + ev.newStock
+      : 'Current: ' + ev.resultingStock;
+
+    const grNo = ev.goodsReceiptNumber || '—';
+    const poNo = ev.purchaseOrderNumber || '—';
+    const supplier = ev.supplier || '—';
+
+    // Cross-reference links (PUR_Task-13): GR → Goods Receipt, PO → Purchase Order, Supplier → Supplier.
+    const grLink = ev.goodsReceiptNumber
+      ? renderNavLink(grNo, `window._showGoodsReceiptDetails('${ev.goodsReceiptNumber}')`, true)
+      : '—';
+    let poLink = '—';
+    if (ev.purchaseOrderNumber) {
+      const targetPo = findPurchaseByRef(ev.purchaseOrderNumber);
+      const targetPoId = targetPo ? targetPo.id : ev.purchaseOrderNumber;
+      poLink = renderNavLink(poNo, `window._showPurchaseOrderDetails('${targetPoId}')`, true);
+    }
+    const supplierLink = ev.supplier
+      ? renderNavLink(supplier, `window._showSupplierDetails('${String(ev.supplier).replace(/'/g, "\\'")}')`)
+      : '—';
+
+    const detailBtn = ev.entryId
+      ? `<button onclick="window._showTimelineDetail('${ev.entryId}')" style="background:none; border:1px solid var(--border-md); border-radius:4px; padding:2px 8px; font-size:11px; font-weight:600; color:var(--text-2); cursor:pointer;">Details</button>`
+      : '—';
 
     return `
       <tr style="border-bottom:1px solid var(--border-light); height:40px;">
@@ -2828,15 +2888,111 @@ function renderProductTimeline(productId) {
           </span>
         </td>
         <td style="padding:10px 16px; text-align:right; font-family:var(--mono); font-weight:600; color:${qtyColor};">${qtyStr}</td>
-        <td style="padding:10px 16px; text-align:right; font-family:var(--mono); color:var(--text-2);">Current Stock: ${ev.resultingStock}</td>
-        <td style="padding:10px 16px; color:var(--text-3); font-family:var(--mono); font-size:12px;">${ev.reference || '—'}</td>
-        <td style="padding:10px 16px; color:var(--text-3); font-size:12px;">${ev.performedBy || 'System'}</td>
+        <td style="padding:10px 16px; text-align:right; font-family:var(--mono); color:var(--text-2);">${stockStr}</td>
+        <td style="padding:10px 16px; color:var(--text-3); font-family:var(--mono); font-size:12px;">${grLink}</td>
+        <td style="padding:10px 16px; color:var(--text-3); font-family:var(--mono); font-size:12px;">${poLink}</td>
+        <td style="padding:10px 16px; color:var(--text-3); font-size:12px;">${supplierLink}</td>
+        <td style="padding:10px 16px; color:var(--text-3); font-size:12px;">${ev.performedBy || 'System'} ${detailBtn}</td>
       </tr>
     `;
   }).join('');
 }
 
+window._showTimelineDetail = function (entryId) {
+  if (typeof InventoryTimelineService === 'undefined' || typeof InventoryTimelineService.getEntry !== 'function') return;
+
+  const entry = InventoryTimelineService.getEntry(entryId);
+  if (!entry) return;
+
+  const modal = document.getElementById('inventoryTimelineDetailModal');
+  const body = document.getElementById('timelineDetailBody');
+  if (!modal || !body) return;
+
+  const d = new Date(entry.createdAt || Date.now());
+  const dateStr = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+  const qtyColor = entry.quantityChange >= 0 ? '#10B981' : '#EF4444';
+  const qtyStr = entry.quantityChange >= 0 ? '+' + entry.quantityChange : entry.quantityChange;
+
+  const row = (label, value, mono) => `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:16px; padding:9px 12px; background:var(--bg); border:1px solid var(--border-light); border-radius:6px;">
+      <span style="font-size:12px; color:var(--text-3); font-weight:500; white-space:nowrap;">${label}</span>
+      <span style="font-size:13px; color:var(--text); font-weight:600; text-align:right; ${mono ? 'font-family:var(--mono);' : ''}">${value}</span>
+    </div>
+  `;
+
+  body.innerHTML =
+    row('Product', (entry.productName || entry.productId || '—')) +
+    row('Date & Time', dateStr) +
+    row('Movement Type', `<span style="display:inline-block; padding:2px 8px; border-radius:4px; font-size:11px; font-weight:600; color:#10b981; background:#ecfdf5; text-transform:uppercase;">${entry.movementType || 'Goods Receipt'}</span>`, false) +
+    row('Quantity Change', `<span style="font-family:var(--mono); font-weight:700; color:${qtyColor};">${qtyStr}</span>`, true) +
+    row('Previous Stock', (entry.previousStock || 0) + ' units', true) +
+    row('New Stock', (entry.newStock || 0) + ' units', true) +
+    row('Reference Type', entry.referenceType || '—') +
+    row('Reference Number', entry.referenceNumber || '—', true) +
+    row('Purchase Order No.', entry.purchaseOrderNumber || '—', true) +
+    row('Goods Receipt No.', entry.goodsReceiptNumber || '—', true) +
+    row('Supplier', entry.supplier || '—') +
+    row('Performed By', entry.performedBy || 'System');
+
+  modal.style.display = 'flex';
+};
+
+window._closeTimelineDetail = function () {
+  const modal = document.getElementById('inventoryTimelineDetailModal');
+  if (modal) modal.style.display = 'none';
+};
+
+window._setPurchasingTab = function (tabName) {
+  purchasingTab = tabName;
+  window.purchasesSubView = tabName;
+
+  document.querySelectorAll('.purch-workspace-tab').forEach(function (el) {
+    var isActive = el.getAttribute('data-purch-tab') === tabName;
+    el.classList.toggle('active', isActive);
+  });
+
+  document.querySelectorAll('.purch-tab-content').forEach(function (el) {
+    el.classList.toggle('active', el.id === 'purchTab' + tabName.charAt(0).toUpperCase() + tabName.slice(1).replace(/_([a-z])/g, function (m, c) { return c.toUpperCase(); }));
+  });
+
+  const headerActionEl = document.getElementById('purchasingHeaderAction');
+  if (headerActionEl) {
+    if (tabName === 'purchase_orders') {
+      headerActionEl.innerHTML = `
+        <button class="btn-primary" onclick="window._handleNewPurchaseOrder()" style="padding:6px 14px; font-size:12px; height:32px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px;">
+          <i class="ti ti-plus" style="font-size:14px;"></i> New Purchase Order
+        </button>
+      `;
+    } else if (tabName === 'suppliers') {
+      headerActionEl.innerHTML = `
+        <button class="btn-primary" onclick="window._handleNewSupplier()" style="padding:6px 14px; font-size:12px; height:32px; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px;">
+          <i class="ti ti-plus" style="font-size:14px;"></i> New Supplier
+        </button>
+      `;
+    } else {
+      headerActionEl.innerHTML = '';
+    }
+  }
+
+  if (tabName === 'purchase_orders') {
+    initMockPurchasesIfEmpty();
+    renderPurchasesDashboard();
+  } else if (tabName === 'goods_receipt') {
+    renderGoodsReceiptTab();
+  } else if (tabName === 'suppliers') {
+    initMockSuppliersIfEmpty();
+    renderSupplierDashboard();
+  } else if (tabName === 'history') {
+    renderHistoryTab();
+  }
+
+  updateSidebarActiveState();
+};
+
 window._showPurchasesDashboard = function (isBack = false) {
+  purchasingTab = 'purchase_orders';
+  window.purchasesSubView = 'purchase_orders';
   switchTo('purchasesDashboardView', {}, isBack);
   UIRenderer.hidePickingList();
 
@@ -2849,7 +3005,101 @@ window._showPurchasesDashboard = function (isBack = false) {
 };
 
 window._handleNewPurchaseOrder = function () {
-  UIRenderer.showToast('New Purchase Order creation will be available in the next release.', 'info');
+  if (typeof PurchaseNumberService === 'undefined' || typeof SupplierService === 'undefined') {
+    UIRenderer.showToast('Required services are not loaded.', 'error');
+    return;
+  }
+
+  // Auto-generate and peek the next PO number
+  var nextPoNumber = PurchaseNumberService.peekNextPurchaseNumber();
+  var numInput = document.getElementById('newPoNumber');
+  if (numInput) {
+    numInput.value = nextPoNumber;
+  }
+
+  // Populate active suppliers
+  var activeSuppliers = (SupplierService.getAll() || []).filter(function (s) { return s.isActive; });
+  var select = document.getElementById('newPoSupplier');
+  if (select) {
+    select.innerHTML = '<option value="" disabled selected>Select an active supplier...</option>' +
+      activeSuppliers.map(function (s) {
+        return '<option value="' + s.id + '">' + s.name + '</option>';
+      }).join('');
+  }
+
+  // Preset purchase date to today's date
+  var dateInput = document.getElementById('newPoDate');
+  if (dateInput) {
+    dateInput.value = new Date().toISOString().split('T')[0];
+  }
+
+  // Clear optional fields
+  var expectedDeliveryInput = document.getElementById('newPoExpectedDelivery');
+  if (expectedDeliveryInput) {
+    expectedDeliveryInput.value = '';
+  }
+
+  var notesInput = document.getElementById('newPoNotes');
+  if (notesInput) {
+    notesInput.value = '';
+  }
+
+  // Reset status to draft
+  var statusInput = document.getElementById('newPoStatus');
+  if (statusInput) {
+    statusInput.value = 'draft';
+  }
+
+  var modal = document.getElementById('newPurchaseOrderModal');
+  if (modal) {
+    modal.style.display = 'flex';
+  }
+};
+
+window._closeNewPurchaseOrderModal = function () {
+  var modal = document.getElementById('newPurchaseOrderModal');
+  if (modal) {
+    modal.style.display = 'none';
+  }
+};
+
+window._saveNewPurchaseOrder = function (event) {
+  if (event) event.preventDefault();
+
+  var supplierId = document.getElementById('newPoSupplier').value;
+  var status = document.getElementById('newPoStatus').value;
+  var purchaseDate = document.getElementById('newPoDate').value;
+  var expectedDeliveryDate = document.getElementById('newPoExpectedDelivery').value || null;
+  var notes = document.getElementById('newPoNotes').value || '';
+
+  if (!supplierId) {
+    UIRenderer.showToast('Please select a supplier.', 'warning');
+    return;
+  }
+
+  // Generate actual unique purchase number to ensure uniqueness at save time
+  var purchaseNumber = PurchaseNumberService.generatePurchaseNumber();
+
+  var currentUser = (typeof AuthService !== 'undefined') ? AuthService.getCurrentUser() : null;
+  var createdBy = (currentUser && (currentUser.displayName || currentUser.email)) || 'System';
+
+  var purchase = PurchaseService.createPurchase({
+    purchaseNumber: purchaseNumber,
+    supplierId: supplierId,
+    status: status,
+    purchaseDate: new Date(purchaseDate).toISOString(),
+    expectedDeliveryDate: expectedDeliveryDate ? new Date(expectedDeliveryDate).toISOString() : null,
+    notes: notes,
+    createdBy: createdBy
+  });
+
+  if (purchase) {
+    UIRenderer.showToast('Purchase Order ' + purchaseNumber + ' created successfully.', 'success');
+    window._closeNewPurchaseOrderModal();
+    window._showPurchaseOrderDetails(purchase.id);
+  } else {
+    UIRenderer.showToast('Failed to create Purchase Order.', 'error');
+  }
 };
 
 window._setPurchasesFilter = function (filterMode) {
@@ -2903,7 +3153,7 @@ function initMockPurchasesIfEmpty() {
     {
       purchaseNumber: 'PO-2026-0002',
       supplierId: 'Industrial Supply Co.',
-      status: 'approved',
+      status: 'ordered',
       purchaseDate: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString(),
       expectedDeliveryDate: new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString(),
       grandTotal: 28380,
@@ -2951,6 +3201,8 @@ function initMockPurchasesIfEmpty() {
         { id: 'pi_8', purchaseId: 'PO-2026-0004', productId: 'prod_20', orderedQuantity: 10, unit: 'Can', unitCost: 200, lineTotal: 2000 }
       ];
       purchaseItems.forEach(item => {
+        const linked = PurchaseService.getAll().find(po => po.purchaseNumber === item.purchaseId);
+        if (linked) item.purchaseId = linked.id;
         DBAdapter.write('purchase_items', item.id, item);
       });
     }
@@ -3058,7 +3310,7 @@ function renderPurchasesDashboard() {
     }
 
     return `
-      <tr onclick="window._showPurchaseOrderDetails('${p.id}')" style="border-bottom:1px solid var(--border-light); height:48px; cursor:pointer;">
+      <tr onclick="window._showPurchaseOrderDetails('${p.id}')" style="border-bottom:1px solid var(--border-light); height:48px; cursor:pointer;" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._showPurchaseOrderDetails('${p.id}');}" aria-label="View details for purchase order ${p.purchaseNumber || p.id}">
         <td style="padding:12px 14px; font-weight:600; color:var(--text); font-family:var(--mono);">${p.purchaseNumber || p.id}</td>
         <td style="padding:12px 14px; color:var(--text); font-weight:500;">${p.supplierId || '—'}</td>
         <td style="padding:12px 14px; color:var(--text-2); font-size:13px;">${orderDateStr}</td>
@@ -3075,6 +3327,460 @@ function renderPurchasesDashboard() {
   }).join('');
 }
 
+function renderGoodsReceiptTab() {
+  if (typeof PurchaseService === 'undefined') return;
+  const purchases = PurchaseService.getAll() || [];
+  const ready = purchases.filter(p => p.status === 'ordered' || p.status === 'partially_received');
+
+  const emptyState = document.getElementById('goodsReceiptEmptyState');
+  const tableContainer = document.getElementById('goodsReceiptTableContainer');
+  const tbody = document.getElementById('goodsReceiptTableBody');
+  if (!emptyState || !tableContainer || !tbody) return;
+
+  if (ready.length === 0) {
+    emptyState.style.display = 'block';
+    tableContainer.style.display = 'none';
+  } else {
+    emptyState.style.display = 'none';
+    tableContainer.style.display = 'block';
+
+    tbody.innerHTML = ready.map(p => {
+      const orderDateStr = p.purchaseDate ? new Date(p.purchaseDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+      let itemsCount = 1;
+      if (p.notes && p.notes.includes('items')) {
+        const match = p.notes.match(/^(\d+)\s+items/);
+        if (match) itemsCount = parseInt(match[1], 10);
+      }
+      let statusLabel = p.status === 'partially_received' ? 'Partially Received' : 'Ordered';
+      let statusColor = p.status === 'partially_received' ? '#f59e0b' : '#3b82f6';
+      let statusBg = p.status === 'partially_received' ? '#fffbeb' : '#eff6ff';
+
+      return `
+        <tr style="border-bottom:1px solid var(--border-light); height:48px; cursor:pointer;" onclick="window._showPurchaseOrderDetails('${p.id}')" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._showPurchaseOrderDetails('${p.id}');}">
+          <td style="padding:12px 14px; font-weight:600; color:var(--text); font-family:var(--mono);">${p.purchaseNumber || p.id}</td>
+          <td style="padding:12px 14px; color:var(--text); font-weight:500;">${p.supplierId || '—'}</td>
+          <td style="padding:12px 14px; color:var(--text-2); font-size:13px;">${orderDateStr}</td>
+          <td style="padding:12px 14px; color:var(--text-3); font-size:13px;">${itemsCount} items</td>
+          <td style="padding:12px 14px;">
+            <span style="display:inline-block; padding:4px 8px; border-radius:4px; font-size:11px; font-weight:600; color:${statusColor}; background:${statusBg}; text-transform:uppercase;">
+              ${statusLabel}
+            </span>
+          </td>
+          <td style="padding:12px 14px; text-align:center;">
+            <button class="btn-primary" style="padding:4px 12px; font-size:11px; height:28px; font-weight:600; gap:4px;" onclick="event.stopPropagation(); window._showPurchaseOrderDetails('${p.id}')">
+              <i class="ti ti-truck" style="font-size:12px;"></i> Receive
+            </button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  renderReceiptsHistory();
+}
+
+function renderReceiptsHistory() {
+  if (typeof GoodsReceiptService === 'undefined') return;
+
+  const receipts = GoodsReceiptService.getAllReceipts() || [];
+  const emptyState = document.getElementById('receiptHistoryEmptyState');
+  const tableContainer = document.getElementById('receiptHistoryTableContainer');
+  const tbody = document.getElementById('receiptHistoryTableBody');
+  if (!emptyState || !tableContainer || !tbody) return;
+
+  if (receipts.length === 0) {
+    emptyState.style.display = 'block';
+    tableContainer.style.display = 'none';
+    return;
+  }
+
+  emptyState.style.display = 'none';
+  tableContainer.style.display = 'block';
+
+  tbody.innerHTML = receipts.slice(0, 25).map(r => {
+    const dateStr = r.receiptDate ? new Date(r.receiptDate).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+    const itemsSummary = (r.items || []).map(it => `${it.productName || it.productId} (${it.receivedQuantity})`).join(', ');
+    return `
+      <tr style="border-bottom:1px solid var(--border-light); height:48px; cursor:pointer;" onclick="window._showGoodsReceiptDetails('${r.id}')" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._showGoodsReceiptDetails('${r.id}');}">
+        <td style="padding:12px 14px; font-weight:600; color:var(--text); font-family:var(--mono);">${r.receiptNumber || r.id}</td>
+        <td style="padding:12px 14px; font-family:var(--mono); color:var(--text); font-weight:500;">${renderNavLink(r.purchaseNumber || r.purchaseId || '—', `window._showPurchaseOrderDetails('${r.purchaseId || r.purchaseNumber || ''}')`, true)}</td>
+        <td style="padding:12px 14px; color:var(--text-2); font-size:13px;">${dateStr}</td>
+        <td style="padding:12px 14px; color:var(--text); font-weight:500;">${r.receivedBy || '—'}</td>
+        <td style="padding:12px 14px; color:var(--text-3); font-size:12px; max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${itemsSummary}</td>
+        <td style="padding:12px 14px; text-align:right; font-family:var(--mono); font-weight:600; color:var(--text);">${r.totalQuantity || 0}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+window._setHistoryFilter = function (filterMode) {
+  historyFilter = filterMode;
+  ['completed', 'cancelled'].forEach(function (m) {
+    var btn = document.getElementById('tabHist' + m.charAt(0).toUpperCase() + m.slice(1));
+    if (btn) {
+      btn.classList.toggle('active', m === filterMode);
+    }
+  });
+  renderHistoryTab();
+};
+
+function renderHistoryTab() {
+  if (typeof PurchaseService === 'undefined') return;
+  const purchases = PurchaseService.getAll() || [];
+  const filtered = purchases.filter(p => historyFilter === 'completed' ? (p.status === 'received') : (p.status === 'cancelled'));
+
+  const emptyState = document.getElementById('historyEmptyState');
+  const tableContainer = document.getElementById('historyTableContainer');
+  const tbody = document.getElementById('historyTableBody');
+  if (!emptyState || !tableContainer || !tbody) return;
+
+  if (filtered.length === 0) {
+    emptyState.style.display = 'block';
+    tableContainer.style.display = 'none';
+    return;
+  }
+
+  emptyState.style.display = 'none';
+  tableContainer.style.display = 'block';
+
+  tbody.innerHTML = filtered.map(p => {
+    const orderDateStr = p.purchaseDate ? new Date(p.purchaseDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+    const completedDateStr = (p.updatedAt || p.completedAt || p.purchaseDate) ? new Date(p.updatedAt || p.completedAt || p.purchaseDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+    let itemsCount = 1;
+    if (p.notes && p.notes.includes('items')) {
+      const match = p.notes.match(/^(\d+)\s+items/);
+      if (match) itemsCount = parseInt(match[1], 10);
+    }
+    const statusLabel = p.status === 'received' ? 'Received' : 'Cancelled';
+    const statusColor = p.status === 'received' ? '#10b981' : '#ef4444';
+    const statusBg = p.status === 'received' ? '#ecfdf5' : '#fef2f2';
+
+    return `
+      <tr onclick="window._showPurchaseOrderDetails('${p.id}')" style="border-bottom:1px solid var(--border-light); height:48px; cursor:pointer;" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._showPurchaseOrderDetails('${p.id}');}">
+        <td style="padding:12px 14px; font-weight:600; color:var(--text); font-family:var(--mono);">${p.purchaseNumber || p.id}</td>
+        <td style="padding:12px 14px; color:var(--text); font-weight:500;">${p.supplierId || '—'}</td>
+        <td style="padding:12px 14px; color:var(--text-2); font-size:13px;">${orderDateStr}</td>
+        <td style="padding:12px 14px; color:var(--text-2); font-size:13px;">${completedDateStr}</td>
+        <td style="padding:12px 14px; color:var(--text-3); font-size:13px;">${itemsCount} items</td>
+        <td style="padding:12px 14px;">
+          <span style="display:inline-block; padding:4px 8px; border-radius:4px; font-size:11px; font-weight:600; color:${statusColor}; background:${statusBg}; text-transform:uppercase;">
+            ${statusLabel}
+          </span>
+        </td>
+        <td style="padding:12px 14px; font-family:var(--mono); font-size:13px; color:var(--text); font-weight:600;">₹${(p.grandTotal || 0).toFixed(2)}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+window.activePurchaseId = null;
+
+window._openPurchProductSelectorModal = function() {
+  const modal = document.getElementById('purchProductSelectorModal');
+  if (modal) {
+    modal.style.display = 'flex';
+    const input = document.getElementById('purchProductSearchInput');
+    if (input) input.value = '';
+    window._filterPurchProducts();
+  }
+};
+
+window._closePurchProductSelectorModal = function() {
+  const modal = document.getElementById('purchProductSelectorModal');
+  if (modal) {
+    modal.style.display = 'none';
+  }
+};
+
+window._filterPurchProducts = function() {
+  if (typeof ProductService === 'undefined') return;
+
+  const queryEl = document.getElementById('purchProductSearchInput');
+  const query = queryEl ? queryEl.value.trim().toLowerCase() : '';
+
+  // Get active products (isActive === true and not deleted)
+  const products = ProductService.getAllProducts().filter(p => p.isActive !== false);
+
+  const filtered = products.filter(p => {
+    return p.name.toLowerCase().includes(query) || (p.sku || '').toLowerCase().includes(query);
+  });
+
+  const listEl = document.getElementById('purchProductSelectorList');
+  if (listEl) {
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<div style="padding:20px; text-align:center; color:var(--text-3); font-size:13px;">No products found.</div>`;
+    } else {
+      listEl.innerHTML = filtered.map(p => {
+        const defaultCost = p.purchasePrice || 0;
+        const skuStr = p.sku ? `SKU: ${p.sku}` : 'No SKU';
+        const catStr = p.cat || p.category || 'Generic';
+        return `
+          <div class="purch-product-row" style="display:flex; justify-content:space-between; align-items:center; padding:12px 16px; border-bottom:1px solid var(--border-light);">
+            <div>
+              <div style="font-weight:600; color:var(--text); font-size:13px;">${p.name}</div>
+              <div style="font-size:11px; color:var(--text-3); font-family:var(--mono); margin-top:2px;">
+                ${skuStr} &bull; Category: ${catStr}
+              </div>
+            </div>
+            <div style="display:flex; align-items:center; gap:16px;">
+              <div style="text-align:right;">
+                <div style="font-size:10px; color:var(--text-3);">Default Cost</div>
+                <div style="font-weight:700; color:var(--text); font-family:var(--mono); font-size:12px;">₹${defaultCost.toFixed(2)}</div>
+              </div>
+              <button class="btn-primary" onclick="window._addSelectedProductToPO('${p.id}')" style="padding:4px 10px; font-size:11px; height:26px; font-weight:600; cursor:pointer;">
+                Add to PO
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+};
+
+window._addSelectedProductToPO = function(productId) {
+  if (!window.activePurchaseId || typeof DBAdapter === 'undefined' || typeof ProductService === 'undefined') return;
+
+  const product = ProductService.getProduct(productId);
+  if (!product) return;
+
+  const purchaseId = window.activePurchaseId;
+
+  // Query existing items
+  const existingItems = DBAdapter.query('purchase_items', {
+    where: [
+      ['purchaseId', '==', purchaseId],
+      ['productId', '==', productId]
+    ]
+  }) || [];
+
+  if (existingItems.length > 0) {
+    const item = existingItems[0];
+    item.orderedQuantity += 1;
+    item.lineTotal = item.orderedQuantity * item.unitCost;
+    DBAdapter.write('purchase_items', item.id, item);
+  } else {
+    const itemId = 'pi_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+    const defaultCost = product.purchasePrice || 0;
+    
+    // Create new item
+    if (typeof Schema !== 'undefined' && Schema.PurchaseItem) {
+      const newItem = Schema.PurchaseItem({
+        id: itemId,
+        purchaseId: purchaseId,
+        productId: productId,
+        orderedQuantity: 1,
+        unitCost: defaultCost,
+        lineTotal: defaultCost
+      });
+      DBAdapter.write('purchase_items', itemId, newItem);
+    } else {
+      const newItem = {
+        id: itemId,
+        purchaseId: purchaseId,
+        productId: productId,
+        orderedQuantity: 1,
+        unitCost: defaultCost,
+        lineTotal: defaultCost,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      DBAdapter.write('purchase_items', itemId, newItem);
+    }
+  }
+
+  // Update PO totals
+  window._updatePOTotals(purchaseId);
+
+  UIRenderer.showToast(`Added ${product.name} to Purchase Order.`, 'success');
+  window._closePurchProductSelectorModal();
+  window._showPurchaseOrderDetails(purchaseId);
+  if (typeof renderPurchasesDashboard === 'function') {
+    renderPurchasesDashboard();
+  }
+};
+
+window._updatePOTotals = function(purchaseId) {
+  if (typeof DBAdapter === 'undefined' || typeof PurchaseService === 'undefined') return;
+
+  const items = DBAdapter.query('purchase_items', {
+    where: [['purchaseId', '==', purchaseId]]
+  }) || [];
+
+  let computedSubtotal = 0;
+  items.forEach(item => {
+    computedSubtotal += ((item.orderedQuantity || 0) * (item.unitCost || 0));
+  });
+
+  PurchaseService.updatePurchase(purchaseId, {
+    subtotal: computedSubtotal,
+    grandTotal: computedSubtotal
+  });
+};
+
+window._updatePOItemQty = function(itemId, newQty) {
+  if (typeof DBAdapter === 'undefined') return;
+
+  const qty = parseInt(newQty, 10);
+  if (isNaN(qty) || qty < 1) {
+    UIRenderer.showToast('Quantity must be at least 1.', 'warning');
+    window._showPurchaseOrderDetails(window.activePurchaseId);
+    return;
+  }
+
+  const item = DBAdapter.read('purchase_items', itemId);
+  if (!item) return;
+
+  item.orderedQuantity = qty;
+  item.lineTotal = item.orderedQuantity * item.unitCost;
+  DBAdapter.write('purchase_items', itemId, item);
+
+  window._updatePOTotals(window.activePurchaseId);
+  window._showPurchaseOrderDetails(window.activePurchaseId);
+  if (typeof renderPurchasesDashboard === 'function') {
+    renderPurchasesDashboard();
+  }
+};
+
+window._updatePOItemCost = function(itemId, newCost) {
+  if (typeof DBAdapter === 'undefined') return;
+
+  const cost = parseFloat(newCost);
+  if (isNaN(cost) || cost < 0) {
+    UIRenderer.showToast('Unit cost cannot be negative.', 'warning');
+    window._showPurchaseOrderDetails(window.activePurchaseId);
+    return;
+  }
+
+  const item = DBAdapter.read('purchase_items', itemId);
+  if (!item) return;
+
+  item.unitCost = cost;
+  item.lineTotal = item.orderedQuantity * item.unitCost;
+  DBAdapter.write('purchase_items', itemId, item);
+
+  window._updatePOTotals(window.activePurchaseId);
+  window._showPurchaseOrderDetails(window.activePurchaseId);
+  if (typeof renderPurchasesDashboard === 'function') {
+    renderPurchasesDashboard();
+  }
+};
+
+window._removePOItem = function(itemId) {
+  if (typeof DBAdapter === 'undefined') return;
+
+  const item = DBAdapter.read('purchase_items', itemId);
+  if (!item) return;
+
+  const purchaseId = item.purchaseId;
+  DBAdapter.remove('purchase_items', itemId);
+
+  window._updatePOTotals(purchaseId);
+  UIRenderer.showToast('Item removed from Purchase Order.', 'info');
+  window._showPurchaseOrderDetails(purchaseId);
+  if (typeof renderPurchasesDashboard === 'function') {
+    renderPurchasesDashboard();
+  }
+};
+window._placePurchaseOrder = function(purchaseId) {
+  if (typeof PurchaseService === 'undefined' || typeof DBAdapter === 'undefined') return;
+
+  const p = PurchaseService.getPurchase(purchaseId);
+  if (!p) return;
+
+  // Verify that the PO has at least 1 item added
+  const items = DBAdapter.query('purchase_items', {
+    where: [['purchaseId', '==', p.purchaseNumber || p.id]]
+  }) || [];
+
+  if (items.length === 0) {
+    UIRenderer.showToast('Cannot place an empty Purchase Order. Please add products first.', 'warning');
+    return;
+  }
+
+  PurchaseService.updatePurchase(purchaseId, { status: 'ordered' });
+  UIRenderer.showToast('Purchase Order placed successfully. Status is now Ordered.', 'success');
+  window._showPurchaseOrderDetails(purchaseId);
+  if (typeof renderPurchasesDashboard === 'function') {
+    renderPurchasesDashboard();
+  }
+};
+
+window._cancelPurchaseOrder = function(purchaseId) {
+  if (typeof PurchaseService === 'undefined') return;
+
+  const p = PurchaseService.getPurchase(purchaseId);
+  if (!p) return;
+
+  if (!confirm('Are you sure you want to cancel this Purchase Order? This action is permanent.')) {
+    return;
+  }
+
+  PurchaseService.updatePurchase(purchaseId, { status: 'cancelled' });
+  UIRenderer.showToast('Purchase Order cancelled.', 'info');
+  window._showPurchaseOrderDetails(purchaseId);
+  if (typeof renderPurchasesDashboard === 'function') {
+    renderPurchasesDashboard();
+  }
+};
+
+function updateLifecycleProgress(status) {
+  const steps = [
+    { id: 'stepPoDraft', line: 'linePoDraft', value: 'draft', label: '1' },
+    { id: 'stepPoOrdered', line: 'linePoOrdered', value: 'ordered', label: '2' },
+    { id: 'stepPoPartial', line: 'linePoPartial', value: 'partially_received', label: '3' },
+    { id: 'stepPoReceived', line: null, value: 'received', label: '4' }
+  ];
+
+  const banner = document.getElementById('lblPurchDetailsCancelledBanner');
+  const tracker = document.getElementById('lblPurchDetailsLifecycle');
+
+  if (status === 'cancelled') {
+    if (banner) banner.style.display = 'flex';
+    if (tracker) tracker.style.display = 'none';
+    return;
+  }
+
+  if (banner) banner.style.display = 'none';
+  if (tracker) tracker.style.display = 'flex';
+
+  const statusIndex = steps.findIndex(s => s.value === status);
+
+  steps.forEach((step, idx) => {
+    const el = document.getElementById(step.id);
+    if (!el) return;
+    const dot = el.querySelector('.step-dot');
+    const text = el.querySelector('div:not(.step-dot)');
+    const line = step.line ? document.getElementById(step.line) : null;
+
+    if (idx < statusIndex) {
+      // Completed Stage
+      dot.style.background = '#10b981'; // Green
+      dot.style.color = '#ffffff';
+      dot.style.border = 'none';
+      dot.innerHTML = '<i class="ti ti-check" style="font-size:12px;"></i>';
+      text.style.color = 'var(--text)';
+      if (line) line.style.background = '#10b981';
+    } else if (idx === statusIndex) {
+      // Current Stage
+      dot.style.background = 'var(--blue)'; // Blue
+      dot.style.color = '#ffffff';
+      dot.style.border = 'none';
+      dot.innerHTML = step.label;
+      text.style.color = 'var(--blue)';
+      if (line) line.style.background = 'var(--border-md)';
+    } else {
+      // Pending/Future Stage
+      dot.style.background = 'none';
+      dot.style.color = 'var(--text-3)';
+      dot.style.border = '2px solid var(--border-md)';
+      dot.innerHTML = step.label;
+      text.style.color = 'var(--text-3)';
+      if (line) line.style.background = 'var(--border-md)';
+    }
+  });
+}
+
 window._showPurchaseOrderDetails = function (purchaseId) {
   if (typeof PurchaseService === 'undefined') return;
 
@@ -3082,6 +3788,15 @@ window._showPurchaseOrderDetails = function (purchaseId) {
   if (!p) {
     UIRenderer.showToast('Purchase Order not found.', 'error');
     return;
+  }
+
+  window.activePurchaseId = purchaseId;
+  const isEditable = p.status === 'draft';
+
+  // Toggle header Add Products button visibility
+  const addBtnHeader = document.getElementById('btnPoAddProducts');
+  if (addBtnHeader) {
+    addBtnHeader.style.display = isEditable ? 'inline-block' : 'none';
   }
 
   switchTo('purchaseOrderDetailsView', {});
@@ -3094,10 +3809,21 @@ window._showPurchaseOrderDetails = function (purchaseId) {
 
   // Populate Purchase Info
   document.getElementById('lblPurchDetailsTitle').textContent = `Purchase Order Details: ${p.purchaseNumber || p.id}`;
-  document.getElementById('lblPurchDetailsSupplierSub').textContent = p.supplierId || 'Generic Supplier';
   
+  let resolvedSupplierName = p.supplierId || '—';
+  if (typeof SupplierService !== 'undefined') {
+    const supObj = SupplierService.getSupplier(p.supplierId);
+    if (supObj) {
+      resolvedSupplierName = supObj.name;
+    }
+  }
+  const supplierLinkHtml = p.supplierId
+    ? renderNavLink(resolvedSupplierName, `window._showSupplierDetails('${String(p.supplierId).replace(/'/g, "\\'")}')`)
+    : (resolvedSupplierName || '—');
+
+  document.getElementById('lblPurchDetailsSupplierSub').innerHTML = supplierLinkHtml;
   document.getElementById('lblPurchDetailsNo').textContent = p.purchaseNumber || p.id;
-  document.getElementById('lblPurchDetailsSupplier').textContent = p.supplierId || '—';
+  document.getElementById('lblPurchDetailsSupplier').innerHTML = supplierLinkHtml;
 
   let orderDateStr = '—';
   if (p.purchaseDate) {
@@ -3150,37 +3876,34 @@ window._showPurchaseOrderDetails = function (purchaseId) {
   document.getElementById('lblPurchDetailsNotes').textContent = (p.notes && p.notes.trim()) ? p.notes : 'No notes available.';
 
   // Populate Items Table & Summary Calculations
-  // Query purchase items from DBAdapter
-  const items = DBAdapter.query('purchase_items', {
-    where: [['purchaseId', '==', p.purchaseNumber || p.id]]
+  // Query purchase items — matched against the actual purchase ID first,
+  // with the purchase number as a fallback for legacy records.
+  let items = DBAdapter.query('purchase_items', {
+    where: [['purchaseId', '==', p.id]]
   }) || [];
+  if (items.length === 0 && p.purchaseNumber) {
+    items = DBAdapter.query('purchase_items', {
+      where: [['purchaseId', '==', p.purchaseNumber]]
+    }) || [];
+  }
 
   let totalItemsCount = 0;
   let computedSubtotal = 0;
 
+  const emptyStateEl = document.getElementById('lblPurchDetailsItemsEmptyState');
+  const tableWrapperEl = document.getElementById('lblPurchDetailsItemsTableWrapper');
   const tbody = document.getElementById('lblPurchDetailsItemsBody');
-  if (tbody) {
-    if (items.length === 0) {
-      // If no items are stored, we fallback to parse notes or generate a fallback item
-      let fallbackName = 'Generic Restock Item';
-      let fallbackQty = 1;
-      if (p.notes && p.notes.includes('items')) {
-        const match = p.notes.match(/^(\d+)\s+items/);
-        if (match) fallbackQty = parseInt(match[1], 10);
-      }
-      
-      tbody.innerHTML = `
-        <tr style="border-bottom:1px solid var(--border-light); height:40px;">
-          <td style="padding:10px 16px; color:var(--text); font-weight:500;">${fallbackName}</td>
-          <td style="padding:10px 16px; text-align:right; font-family:var(--mono);">${fallbackQty}</td>
-          <td style="padding:10px 16px; color:var(--text-3);">Piece</td>
-          <td style="padding:10px 16px; text-align:right; font-family:var(--mono);">₹${(p.grandTotal / fallbackQty || 0).toFixed(2)}</td>
-          <td style="padding:10px 16px; text-align:right; font-family:var(--mono); font-weight:600;">₹${(p.grandTotal || 0).toFixed(2)}</td>
-        </tr>
-      `;
-      totalItemsCount = fallbackQty;
-      computedSubtotal = p.grandTotal || 0;
-    } else {
+
+  if (items.length === 0) {
+    if (emptyStateEl) emptyStateEl.style.display = 'block';
+    if (tableWrapperEl) tableWrapperEl.style.display = 'none';
+    totalItemsCount = 0;
+    computedSubtotal = 0;
+  } else {
+    if (emptyStateEl) emptyStateEl.style.display = 'none';
+    if (tableWrapperEl) tableWrapperEl.style.display = 'block';
+
+    if (tbody) {
       tbody.innerHTML = items.map(item => {
         // Find product name if cached
         let prodName = item.productId;
@@ -3203,7 +3926,7 @@ window._showPurchaseOrderDetails = function (purchaseId) {
         return `
           <tr style="border-bottom:1px solid var(--border-light); height:40px;">
             <td style="padding:10px 16px; color:var(--text); font-weight:500;">
-              <div>${prodName}</div>
+              <div>${renderNavLink(prodName, `window._showProductDetails('${item.productId}')`)}</div>
               <div style="font-size:11px; color:var(--text-3); font-family:var(--mono);">${item.productId}</div>
             </td>
             <td style="padding:10px 16px; text-align:right; font-family:var(--mono);">${qty}</td>
@@ -3231,25 +3954,115 @@ window._showPurchaseOrderDetails = function (purchaseId) {
   const grandTotalVal = p.grandTotal || computedSubtotal;
   document.getElementById('lblPurchDetailsGrandTotal').textContent = '₹' + grandTotalVal.toFixed(2);
 
-  // Toggle Receive Goods button visibility
-  const btnRec = document.getElementById('btnReceiveGoods');
-  if (btnRec) {
-    if (p.status === 'ordered' || p.status === 'pending' || p.status === 'approved' || p.status === 'partially_received') {
-      btnRec.style.display = 'inline-block';
+  // Populate Summary Bar
+  const barNoEl = document.getElementById('barPurchDetailsNo');
+  if (barNoEl) barNoEl.textContent = p.purchaseNumber || p.id;
+
+  const barSupEl = document.getElementById('barPurchDetailsSupplier');
+  if (barSupEl) {
+    let resolvedSupplierName = p.supplierId || '—';
+    if (typeof SupplierService !== 'undefined') {
+      const supObj = SupplierService.getSupplier(p.supplierId);
+      if (supObj) {
+        resolvedSupplierName = supObj.name;
+      }
+    }
+    barSupEl.innerHTML = p.supplierId
+      ? renderNavLink(resolvedSupplierName, `window._showSupplierDetails('${String(p.supplierId).replace(/'/g, "\\'")}')`)
+      : (resolvedSupplierName || '—');
+  }
+
+  const barStatusEl = document.getElementById('barPurchDetailsStatus');
+  if (barStatusEl) {
+    barStatusEl.textContent = statusLabel;
+    barStatusEl.style.color = statusColor;
+    barStatusEl.style.background = statusBg;
+  }
+
+  const barItemCountEl = document.getElementById('barPurchDetailsItemCount');
+  if (barItemCountEl) barItemCountEl.textContent = totalItemsCount;
+
+  const barTotalEl = document.getElementById('barPurchDetailsTotal');
+  if (barTotalEl) barTotalEl.textContent = '₹' + grandTotalVal.toFixed(2);
+
+  // Populate Goods Receipts for this purchase order (PUR_Task-13)
+  if (typeof GoodsReceiptService !== 'undefined') {
+    let receipts = [];
+    if (typeof GoodsReceiptService.getReceiptsByPurchase === 'function') {
+      receipts = GoodsReceiptService.getReceiptsByPurchase(p.id) || [];
+      if (receipts.length === 0 && p.purchaseNumber) {
+        receipts = GoodsReceiptService.getReceiptsByPurchase(p.purchaseNumber) || [];
+      }
+    }
+    const grEmptyState = document.getElementById('lblPurchDetailsReceiptsEmptyState');
+    const grTableWrapper = document.getElementById('lblPurchDetailsReceiptsTableWrapper');
+    const grTbody = document.getElementById('lblPurchDetailsReceiptsBody');
+
+    if (receipts.length === 0) {
+      if (grEmptyState) grEmptyState.style.display = 'block';
+      if (grTableWrapper) grTableWrapper.style.display = 'none';
     } else {
-      btnRec.style.display = 'none';
+      if (grEmptyState) grEmptyState.style.display = 'none';
+      if (grTableWrapper) grTableWrapper.style.display = 'block';
+      if (grTbody) {
+        grTbody.innerHTML = receipts.map(r => {
+          const dateStr = r.receiptDate ? new Date(r.receiptDate).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+          const itemsSummary = (r.items || []).map(it => `${it.productName || it.productId} (${it.receivedQuantity})`).join(', ');
+          const totalValue = (r.items || []).reduce((sum, it) => sum + ((it.unitCost || 0) * (it.receivedQuantity || 0)), 0);
+          return `
+            <tr style="border-bottom:1px solid var(--border-light); height:44px; cursor:pointer;" onclick="window._showGoodsReceiptDetails('${r.id}')" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._showGoodsReceiptDetails('${r.id}');}">
+              <td style="padding:10px 16px; font-weight:600; color:var(--text); font-family:var(--mono);">${r.receiptNumber || r.id}</td>
+              <td style="padding:10px 16px; color:var(--text-2); font-size:13px;">${dateStr}</td>
+              <td style="padding:10px 16px; color:var(--text); font-weight:500;">${r.receivedBy || '—'}</td>
+              <td style="padding:10px 16px; color:var(--text-3); font-size:12px; max-width:300px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${itemsSummary}</td>
+              <td style="padding:10px 16px; text-align:right; font-family:var(--mono); font-weight:600; color:var(--text);">${r.totalQuantity || 0}</td>
+              <td style="padding:10px 16px; text-align:right; font-family:var(--mono); color:var(--text-2);">₹${totalValue.toFixed(2)}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+  }
+
+  // Update visual lifecycle tracker
+  updateLifecycleProgress(p.status);
+
+  // Populate dynamic action buttons in header
+  const actionContainer = document.getElementById('lblPurchDetailsActionContainer');
+  if (actionContainer) {
+    if (p.status === 'draft') {
+      actionContainer.innerHTML = `
+        <button class="btn-primary" onclick="window._placePurchaseOrder('${p.id}')" style="padding:6px 14px; font-size:12px; height:32px; font-weight:600; cursor:pointer;">
+          <i class="ti ti-send" style="margin-right:4px;"></i> Place Order
+        </button>
+        <button class="btn-secondary" onclick="window._cancelPurchaseOrder('${p.id}')" style="padding:6px 14px; font-size:12px; height:32px; font-weight:500; cursor:pointer; color:var(--danger, #ef4444); border-color:var(--danger, #ef4444);">
+          <i class="ti ti-ban" style="margin-right:4px;"></i> Cancel Order
+        </button>
+      `;
+    } else if (p.status === 'ordered' || p.status === 'partially_received') {
+      actionContainer.innerHTML = `
+        <button class="btn-primary" onclick="window._openReceiveGoodsModal()" style="padding:6px 14px; font-size:12px; height:32px; font-weight:600; cursor:pointer;">
+          <i class="ti ti-truck" style="margin-right:4px;"></i> Receive Goods
+        </button>
+      `;
+    } else {
+      actionContainer.innerHTML = '';
     }
   }
 };
 
 window._openReceiveGoodsModal = function () {
-  const viewNoEl = document.getElementById('lblPurchDetailsNo');
-  if (!viewNoEl) return;
-  const purchaseId = viewNoEl.textContent;
+  const purchaseId = window.activePurchaseId || (document.getElementById('lblPurchDetailsNo') ? document.getElementById('lblPurchDetailsNo').textContent : null);
+  if (!purchaseId) return;
   
   if (typeof PurchaseService === 'undefined') return;
   const p = PurchaseService.getPurchase(purchaseId);
   if (!p) return;
+
+  if (typeof GoodsReceiptService !== 'undefined' && GoodsReceiptService.RECEIVABLE_STATUSES && GoodsReceiptService.RECEIVABLE_STATUSES.indexOf(p.status) === -1) {
+    UIRenderer.showToast('Goods can only be received for Ordered or Partially Received purchase orders.', 'warning');
+    return;
+  }
 
   document.getElementById('receivePurchaseId').value = purchaseId;
   document.getElementById('receiveModalTitle').textContent = `Receive Goods: ${p.purchaseNumber || p.id}`;
@@ -3327,193 +4140,363 @@ window._confirmReceiveGoods = function () {
   const p = PurchaseService.getPurchase(purchaseId);
   if (!p) return;
 
-  const items = DBAdapter.query('purchase_items', {
-    where: [['purchaseId', '==', purchaseId]]
-  }) || [];
+  if (typeof GoodsReceiptService === 'undefined') {
+    UIRenderer.showToast('GoodsReceiptService is not available.', 'error');
+    return;
+  }
 
   const tbody = document.getElementById('receiveModalItemsBody');
   if (!tbody) return;
 
   const rows = tbody.querySelectorAll('tr[data-item-id]');
-  const updates = [];
+  const quantities = {};
 
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
     const itemId = row.getAttribute('data-item-id');
-    const productId = row.getAttribute('data-product-id');
     const inputEl = row.querySelector('.receive-now-input');
-    const qtyToReceive = parseInt(inputEl.value, 10) || 0;
-
-    const item = items.find(it => it.id === itemId);
-    if (!item) continue;
-
-    const ordered = item.orderedQuantity || 0;
-    const previouslyReceived = item.receivedQuantity || 0;
-    const remaining = Math.max(0, ordered - previouslyReceived);
-
-    if (qtyToReceive < 0 || qtyToReceive > remaining) {
-      UIRenderer.showToast(`Invalid quantity to receive for item ${productId}.`, 'error');
-      return;
-    }
-
-    if (qtyToReceive > 0) {
-      updates.push({
-        item: item,
-        qtyToReceive: qtyToReceive,
-        productId: productId
-      });
-    }
+    quantities[itemId] = parseInt(inputEl.value, 10) || 0;
   }
 
-  if (updates.length === 0) {
-    UIRenderer.showToast('Please specify a positive quantity to receive for at least one item.', 'warning');
+  const result = GoodsReceiptService.receiveGoods(purchaseId, quantities);
+  if (!result || !result.success) {
+    UIRenderer.showToast(result ? result.error : 'Failed to confirm goods receipt.', 'error');
     return;
-  }
-
-  // 1. Process received quantities and update inventories/batches/audits
-  updates.forEach(up => {
-    const item = up.item;
-    const qtyToReceive = up.qtyToReceive;
-    const productId = up.productId;
-
-    // A. Update Purchase Item quantities
-    item.receivedQuantity = (item.receivedQuantity || 0) + qtyToReceive;
-    item.remainingQuantity = Math.max(0, (item.orderedQuantity || 0) - item.receivedQuantity);
-    DBAdapter.write('purchase_items', item.id, item);
-
-    // B. Ensure inventory exists
-    let oldStock = 0;
-    if (typeof InventoryService !== 'undefined') {
-      const inv = InventoryService.getInventory(productId);
-      if (inv) {
-        oldStock = inv.currentStock || 0;
-      } else {
-        InventoryService.createInventory({
-          productId: productId,
-          currentStock: 0,
-          availableStock: 0,
-          minimumStock: 5
-        });
-      }
-    }
-
-    // C. Update Inventory quantities (using InventoryAdjustmentService if available, otherwise fallback)
-    if (typeof InventoryAdjustmentService !== 'undefined') {
-      InventoryAdjustmentService.increaseStock(productId, qtyToReceive);
-    } else if (typeof InventoryService !== 'undefined') {
-      const inv = InventoryService.getInventory(productId);
-      if (inv) {
-        const newStock = oldStock + qtyToReceive;
-        InventoryService.updateInventory(productId, {
-          currentStock: newStock,
-          availableStock: (inv.availableStock || 0) + qtyToReceive
-        });
-      }
-    }
-
-    const updatedInv = typeof InventoryService !== 'undefined' ? InventoryService.getInventory(productId) : null;
-    const newStock = updatedInv ? (updatedInv.currentStock || 0) : (oldStock + qtyToReceive);
-
-    // D. Create Inventory Batch
-    if (typeof InventoryBatchService !== 'undefined') {
-      const batchNo = p.purchaseNumber || p.id;
-      const inv = typeof InventoryService !== 'undefined' ? InventoryService.getInventory(productId) : null;
-      InventoryBatchService.createBatch({
-        productId: productId,
-        inventoryId: inv ? inv.id : ('inv_' + productId),
-        batchNumber: batchNo,
-        quantity: qtyToReceive,
-        unitCost: item.unitCost || 0,
-        receivedDate: new Date().toISOString(),
-        notes: `Received from ${p.supplierId || 'Supplier'} via PO ${batchNo}`
-      });
-    }
-
-    // E. Audit Stock Movement Log
-    if (typeof AuditService !== 'undefined') {
-      AuditService.logStockMovement(
-        productId,
-        'purchase',
-        oldStock,
-        newStock,
-        {
-          reference: p.purchaseNumber || p.id,
-          qtyReceived: qtyToReceive,
-          performedBy: 'System'
-        }
-      );
-    }
-  });
-
-  // 2. Compute and Update Purchase Order status
-  const allItems = DBAdapter.query('purchase_items', {
-    where: [['purchaseId', '==', purchaseId]]
-  }) || [];
-
-  let allFullyReceived = true;
-  let anyReceived = false;
-
-  allItems.forEach(item => {
-    const rec = item.receivedQuantity || 0;
-    const ord = item.orderedQuantity || 0;
-    if (rec < ord) {
-      allFullyReceived = false;
-    }
-    if (rec > 0) {
-      anyReceived = true;
-    }
-  });
-
-  let newStatus = p.status;
-  if (allFullyReceived) {
-    newStatus = 'received';
-  } else if (anyReceived) {
-    newStatus = 'partially_received';
-  }
-
-  const oldStatus = p.status;
-  if (newStatus !== oldStatus) {
-    if (typeof PurchaseStatusService !== 'undefined') {
-      try {
-        PurchaseStatusService.updateStatus(p.id, newStatus);
-      } catch (e) {
-        PurchaseService.updatePurchase(p.id, { status: newStatus });
-      }
-    } else {
-      PurchaseService.updatePurchase(p.id, { status: newStatus });
-    }
-
-    // Audit Purchase Order Status Transition Log
-    if (typeof AuditService !== 'undefined') {
-      AuditService.logPurchase(p.id, {
-        before: { status: oldStatus },
-        after: { status: newStatus },
-        metadata: {
-          purchaseNumber: p.purchaseNumber || p.id,
-          action: 'status_transition'
-        }
-      });
-    }
   }
 
   // Close Modal and notify
   window._closeReceiveGoodsModal();
-  UIRenderer.showToast('Goods receipt confirmed and inventory updated successfully.', 'success');
+  const statusLabel = result.allReceived ? 'fully received' : 'partially received';
+  UIRenderer.showToast(`Goods receipt ${result.receipt.receiptNumber} confirmed. PO marked ${statusLabel}.`, 'success');
 
   // Refresh Details View
   window._showPurchaseOrderDetails(purchaseId);
 };
 
-window._showSupplierDashboard = function (isBack = false) {
-  switchTo('supplierDashboardView', {}, isBack);
+// ── CROSS-REFERENCE NAVIGATION (PUR_Task-13) ────────────
+
+/**
+ * Render a clickable cross-reference link.
+ *
+ * @param {string} text — Display text
+ * @param {string} onclick — Inline onclick handler body
+ * @param {boolean} [mono] — Use monospace font
+ * @returns {string} Anchor HTML
+ */
+function renderNavLink(text, onclick, mono) {
+  const style = 'color:var(--blue); text-decoration:underline; cursor:pointer;' + (mono ? ' font-family:var(--mono);' : '');
+  return `<a href="javascript:void(0)" style="${style}" onclick="event.stopPropagation(); ${onclick}">${text}</a>`;
+}
+
+/**
+ * Resolve a purchase record from an ID or a purchase number.
+ *
+ * @param {string} ref — Purchase ID or purchase number
+ * @returns {Object|null} Purchase record or null
+ */
+function findPurchaseByRef(ref) {
+  if (!ref) return null;
+  if (typeof PurchaseService === 'undefined') return null;
+  let p = null;
+  if (typeof PurchaseService.getPurchase === 'function') p = PurchaseService.getPurchase(ref);
+  if (!p && typeof PurchaseService.getPurchaseByNumber === 'function') p = PurchaseService.getPurchaseByNumber(ref);
+  return p || null;
+}
+
+/**
+ * Resolve a supplier record from an ID or a display name.
+ * Mock purchase orders sometimes store the supplier name directly in
+ * supplierId, so fall back to a name match across all supplier records.
+ *
+ * @param {string} ref — Supplier ID or name
+ * @returns {Object|null} Supplier record or null
+ */
+function findSupplierByRef(ref) {
+  if (!ref) return null;
+  if (typeof SupplierService === 'undefined') return null;
+  if (typeof SupplierService.getSupplier === 'function') {
+    const byId = SupplierService.getSupplier(ref);
+    if (byId) return byId;
+  }
+  if (typeof SupplierService.getAll === 'function') {
+    const all = SupplierService.getAll() || [];
+    const byName = all.find(s => s && s.name && s.name.toLowerCase() === String(ref).toLowerCase());
+    if (byName) return byName;
+  }
+  return null;
+}
+
+/**
+ * Resolve the display name for a supplier reference.
+ *
+ * @param {string} ref — Supplier ID or name
+ * @returns {string} Display name
+ */
+function resolveSupplierDisplayName(ref) {
+  if (!ref) return '—';
+  const sup = findSupplierByRef(ref);
+  return (sup && sup.name) ? sup.name : ref;
+}
+
+window._showSupplierDetails = function (supplierRef, isBack = false) {
+  if (typeof SupplierService === 'undefined') return;
+
+  const supplier = findSupplierByRef(supplierRef) || { id: supplierRef, name: supplierRef };
+  if (!supplier || !supplier.id) {
+    UIRenderer.showToast('Supplier not found.', 'error');
+    return;
+  }
+
+  window.activeSupplierId = supplier.id;
+  switchTo('supplierDetailsView', {}, isBack);
   UIRenderer.hidePickingList();
 
   document.querySelectorAll('.sidebar-item').forEach(function(el) { el.classList.remove('active'); });
-  var btn = document.getElementById('sidebarSuppliers');
+  var btn = document.getElementById('sidebarPurchases');
+  if (btn) btn.classList.add('active');
+
+  const displayName = supplier.name || supplier.id;
+  document.getElementById('lblSupDetailsTitle').textContent = `Supplier Details: ${displayName}`;
+  document.getElementById('lblSupDetailsSub').textContent = supplier.id;
+
+  document.getElementById('barSupDetailsName').textContent = displayName;
+  document.getElementById('barSupDetailsContact').textContent = supplier.contactPerson || '—';
+
+  document.getElementById('lblSupDetailsId').textContent = supplier.id || '—';
+  document.getElementById('lblSupDetailsName').textContent = displayName;
+  document.getElementById('lblSupDetailsContact').textContent = supplier.contactPerson || '—';
+  document.getElementById('lblSupDetailsPhone').textContent = supplier.phone || '—';
+  document.getElementById('lblSupDetailsEmail').textContent = supplier.email || '—';
+  document.getElementById('lblSupDetailsCity').textContent = (supplier.address && supplier.address.city) ? supplier.address.city : '—';
+
+  const statusLabel = supplier.isActive === false ? 'Inactive' : 'Active';
+  const statusColor = supplier.isActive === false ? '#6b7280' : '#10b981';
+  const statusBg = supplier.isActive === false ? '#f3f4f6' : '#ecfdf5';
+  const statusEl = document.getElementById('lblSupDetailsStatus');
+  if (statusEl) {
+    statusEl.textContent = statusLabel;
+    statusEl.style.color = statusColor;
+    statusEl.style.background = statusBg;
+  }
+  const barStatusEl = document.getElementById('barSupDetailsStatus');
+  if (barStatusEl) {
+    barStatusEl.textContent = statusLabel;
+    barStatusEl.style.color = statusColor;
+    barStatusEl.style.background = statusBg;
+  }
+
+  document.getElementById('lblSupDetailsPreferred').textContent = supplier.isPreferred ? 'Yes' : 'No';
+
+  let createdStr = '—';
+  if (supplier.createdAt) {
+    const d = new Date(supplier.createdAt);
+    createdStr = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  document.getElementById('lblSupDetailsCreated').textContent = createdStr;
+
+  // Purchase Orders for this supplier (matched by id OR name).
+  const purchases = (typeof PurchaseService !== 'undefined' && typeof PurchaseService.getAll === 'function') ? (PurchaseService.getAll() || []) : [];
+  const supplierRefs = {};
+  supplierRefs[supplier.id] = true;
+  if (supplier.name) supplierRefs[supplier.name] = true;
+
+  const poList = purchases.filter(p => supplierRefs[p.supplierId]);
+
+  document.getElementById('barSupDetailsPoCount').textContent = poList.length;
+  document.getElementById('lblSupDetailsPoTotal').textContent = poList.length;
+  const totalValue = poList.reduce((sum, p) => sum + (p.grandTotal || 0), 0);
+  document.getElementById('lblSupDetailsPoValue').textContent = '₹' + totalValue.toFixed(2);
+
+  const emptyState = document.getElementById('supDetailsPoEmptyState');
+  const tableWrapper = document.getElementById('supDetailsPoTableWrapper');
+  const tbody = document.getElementById('supDetailsPoBody');
+
+  if (poList.length === 0) {
+    if (emptyState) emptyState.style.display = 'block';
+    if (tableWrapper) tableWrapper.style.display = 'none';
+  } else {
+    if (emptyState) emptyState.style.display = 'none';
+    if (tableWrapper) tableWrapper.style.display = 'block';
+    if (tbody) {
+      tbody.innerHTML = poList.map(p => {
+        const orderDateStr = p.purchaseDate ? new Date(p.purchaseDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+        const deliveryDateStr = p.expectedDeliveryDate ? new Date(p.expectedDeliveryDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+        let itemsCount = 1;
+        if (p.notes && p.notes.includes('items')) {
+          const match = p.notes.match(/^(\d+)\s+items/);
+          if (match) itemsCount = parseInt(match[1], 10);
+        }
+        let statusLabel = p.status;
+        let statusColor = '#3b82f6';
+        let statusBg = '#eff6ff';
+        if (p.status === 'draft') { statusLabel = 'Draft'; statusColor = '#6b7280'; statusBg = '#f3f4f6'; }
+        else if (p.status === 'ordered' || p.status === 'pending' || p.status === 'approved') { statusLabel = 'Ordered'; statusColor = '#3b82f6'; statusBg = '#eff6ff'; }
+        else if (p.status === 'partially_received') { statusLabel = 'Partially Received'; statusColor = '#f59e0b'; statusBg = '#fffbeb'; }
+        else if (p.status === 'received') { statusLabel = 'Received'; statusColor = '#10b981'; statusBg = '#ecfdf5'; }
+        else if (p.status === 'cancelled') { statusLabel = 'Cancelled'; statusColor = '#ef4444'; statusBg = '#fef2f2'; }
+
+        return `
+          <tr onclick="window._showPurchaseOrderDetails('${p.id}')" style="border-bottom:1px solid var(--border-light); height:48px; cursor:pointer;" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._showPurchaseOrderDetails('${p.id}');}">
+            <td style="padding:12px 14px; font-weight:600; color:var(--text); font-family:var(--mono);">${p.purchaseNumber || p.id}</td>
+            <td style="padding:12px 14px; color:var(--text-2); font-size:13px;">${orderDateStr}</td>
+            <td style="padding:12px 14px; color:var(--text-2); font-size:13px;">${deliveryDateStr}</td>
+            <td style="padding:12px 14px; color:var(--text-3); font-size:13px;">${itemsCount} items</td>
+            <td style="padding:12px 14px;">
+              <span style="display:inline-block; padding:4px 8px; border-radius:4px; font-size:11px; font-weight:600; color:${statusColor}; background:${statusBg}; text-transform:uppercase;">${statusLabel}</span>
+            </td>
+            <td style="padding:12px 14px; font-family:var(--mono); font-size:13px; color:var(--text); font-weight:600; text-align:right;">₹${(p.grandTotal || 0).toFixed(2)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+  }
+};
+
+window._showGoodsReceiptDetails = function (receiptRef, isBack = false) {
+  if (typeof GoodsReceiptService === 'undefined') return;
+
+  let receipt = null;
+  if (typeof GoodsReceiptService.getReceiptByNumber === 'function') {
+    receipt = GoodsReceiptService.getReceiptByNumber(receiptRef);
+  } else {
+    receipt = GoodsReceiptService.getReceipt(receiptRef);
+  }
+  if (!receipt) {
+    UIRenderer.showToast('Goods Receipt not found.', 'error');
+    return;
+  }
+
+  window.activeReceiptId = receipt.id;
+  switchTo('goodsReceiptDetailsView', {}, isBack);
+  UIRenderer.hidePickingList();
+
+  document.querySelectorAll('.sidebar-item').forEach(function(el) { el.classList.remove('active'); });
+  var btn = document.getElementById('sidebarPurchases');
+  if (btn) btn.classList.add('active');
+
+  const purchase = findPurchaseByRef(receipt.purchaseId) || findPurchaseByRef(receipt.purchaseNumber);
+  const poNumber = (purchase && (purchase.purchaseNumber || purchase.id)) || receipt.purchaseNumber || receipt.purchaseId;
+  const poId = purchase ? purchase.id : (receipt.purchaseId || receipt.purchaseNumber || null);
+  const supplierName = resolveSupplierDisplayName(receipt.supplierId);
+
+  document.getElementById('lblGrDetailsTitle').textContent = `Goods Receipt Details: ${receipt.receiptNumber || receipt.id}`;
+  document.getElementById('lblGrDetailsSub').textContent = (purchase && purchase.purchaseNumber) ? `Received against ${purchase.purchaseNumber}` : 'Receipt reference';
+
+  document.getElementById('barGrDetailsNo').textContent = receipt.receiptNumber || receipt.id;
+  document.getElementById('barGrDetailsQty').textContent = receipt.totalQuantity || 0;
+
+  document.getElementById('lblGrDetailsNo').textContent = receipt.receiptNumber || receipt.id;
+  document.getElementById('lblGrDetailsBy').textContent = receipt.receivedBy || '—';
+
+  let dateStr = '—';
+  if (receipt.receiptDate) {
+    const d = new Date(receipt.receiptDate);
+    dateStr = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+  }
+  document.getElementById('lblGrDetailsDate').textContent = dateStr;
+
+  const poLink = poId ? renderNavLink(poNumber, `window._showPurchaseOrderDetails('${poId}')`, true) : (poNumber || '—');
+  document.getElementById('barGrDetailsPo').innerHTML = poLink;
+  document.getElementById('lblGrDetailsPo').innerHTML = poLink;
+
+  const supplierLink = renderNavLink(supplierName, `window._showSupplierDetails('${String(receipt.supplierId || supplierName).replace(/'/g, '\\\'')}')`);
+  document.getElementById('barGrDetailsSupplier').innerHTML = supplierLink;
+  document.getElementById('lblGrDetailsSupplier').innerHTML = supplierLink;
+
+  const items = receipt.items || [];
+  const totalValue = items.reduce((sum, it) => sum + ((it.unitCost || 0) * (it.receivedQuantity || 0)), 0);
+  document.getElementById('lblGrDetailsItemsCount').textContent = items.length;
+  document.getElementById('lblGrDetailsTotalQty').textContent = receipt.totalQuantity || items.reduce((sum, it) => sum + (it.receivedQuantity || 0), 0);
+  document.getElementById('lblGrDetailsTotalValue').textContent = '₹' + totalValue.toFixed(2);
+
+  const emptyState = document.getElementById('grDetailsItemsEmptyState');
+  const tableWrapper = document.getElementById('grDetailsItemsTableWrapper');
+  const tbody = document.getElementById('grDetailsItemsBody');
+
+  if (items.length === 0) {
+    if (emptyState) emptyState.style.display = 'block';
+    if (tableWrapper) tableWrapper.style.display = 'none';
+  } else {
+    if (emptyState) emptyState.style.display = 'none';
+    if (tableWrapper) tableWrapper.style.display = 'block';
+    if (tbody) {
+      tbody.innerHTML = items.map(it => {
+        const prodName = it.productName || it.productId;
+        const prodId = it.productId;
+        const prodLink = prodId ? renderNavLink(prodName, `window._showProductDetails('${prodId}')`) : (prodName || '—');
+        const qty = it.orderedQuantity || 0;
+        const received = it.receivedQuantity || 0;
+        const cost = it.unitCost || 0;
+        return `
+          <tr style="border-bottom:1px solid var(--border-light); height:40px;">
+            <td style="padding:10px 16px; color:var(--text); font-weight:500;">
+              <div>${prodLink}</div>
+              <div style="font-size:11px; color:var(--text-3); font-family:var(--mono);">${it.itemId || ''}</div>
+            </td>
+            <td style="padding:10px 16px; text-align:right; font-family:var(--mono);">${qty}</td>
+            <td style="padding:10px 16px; text-align:right; font-family:var(--mono); font-weight:600; color:var(--text);">${received}</td>
+            <td style="padding:10px 16px; text-align:right; font-family:var(--mono);">₹${cost.toFixed(2)}</td>
+            <td style="padding:10px 16px; text-align:right; font-family:var(--mono); font-weight:600;">₹${(cost * received).toFixed(2)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+  }
+};
+
+window._showSupplierDashboard = function (isBack = false) {
+  purchasingTab = 'suppliers';
+  window.purchasesSubView = 'suppliers';
+  switchTo('purchasesDashboardView', {}, isBack);
+  UIRenderer.hidePickingList();
+
+  document.querySelectorAll('.sidebar-item').forEach(function(el) { el.classList.remove('active'); });
+  var btn = document.getElementById('sidebarPurchases');
   if (btn) btn.classList.add('active');
 
   initMockSuppliersIfEmpty();
-  renderSupplierDashboard();
+  window._setPurchasingTab('suppliers');
+};
+
+window._showPurchasesHistory = function () {
+  purchasingTab = 'history';
+  window.purchasesSubView = 'history';
+  switchTo('purchasesDashboardView');
+  UIRenderer.hidePickingList();
+
+  document.querySelectorAll('.sidebar-item').forEach(function(el) { el.classList.remove('active'); });
+  var btn = document.getElementById('sidebarPurchases');
+  if (btn) btn.classList.add('active');
+
+  initMockPurchasesIfEmpty();
+  window._setPurchasingTab('history');
+};
+
+window._showPurchasesReturns = function () {
+  purchasingTab = 'returns';
+  window.purchasesSubView = 'returns';
+  switchTo('purchasesDashboardView');
+  UIRenderer.hidePickingList();
+
+  document.querySelectorAll('.sidebar-item').forEach(function(el) { el.classList.remove('active'); });
+  var btn = document.getElementById('sidebarPurchases');
+  if (btn) btn.classList.add('active');
+
+  window._setPurchasingTab('returns');
+};
+
+window._showGoodsReceipt = function () {
+  purchasingTab = 'goods_receipt';
+  window.purchasesSubView = 'goods_receipt';
+  switchTo('purchasesDashboardView');
+  UIRenderer.hidePickingList();
+
+  document.querySelectorAll('.sidebar-item').forEach(function(el) { el.classList.remove('active'); });
+  var btn = document.getElementById('sidebarPurchases');
+  if (btn) btn.classList.add('active');
+
+  initMockPurchasesIfEmpty();
+  window._setPurchasingTab('goods_receipt');
 };
 
 window._handleNewSupplier = function () {
@@ -3656,45 +4639,18 @@ function renderSupplierDashboard() {
 
   const suppliers = SupplierService.getAll() || [];
 
-  const total = suppliers.length;
   const active = suppliers.filter(s => s.isActive).length;
   const inactive = suppliers.filter(s => !s.isActive).length;
   const preferred = suppliers.filter(s => s.isPreferred).length;
 
-  const outstandingSuppliers = new Set();
-  if (typeof PurchaseService !== 'undefined') {
-    const purchases = PurchaseService.getAll() || [];
-    purchases.forEach(p => {
-      if (p.status === 'ordered' || p.status === 'pending' || p.status === 'approved' || p.status === 'partially_received') {
-        if (p.supplierId) outstandingSuppliers.add(p.supplierId);
-      }
-    });
-  }
-  const outstanding = suppliers.filter(s => outstandingSuppliers.has(s.id) || outstandingSuppliers.has(s.name)).length;
+  const elTabActive = document.getElementById('tabSupActive');
+  if (elTabActive) elTabActive.textContent = `Active (${active})`;
 
-  const thirtyDaysAgo = Date.now() - 30 * 24 * 3600 * 1000;
-  const recent = suppliers.filter(s => {
-    const date = new Date(s.createdAt);
-    return date.getTime() > thirtyDaysAgo;
-  }).length;
+  const elTabInactive = document.getElementById('tabSupInactive');
+  if (elTabInactive) elTabInactive.textContent = `Inactive (${inactive})`;
 
-  const elTotal = document.getElementById('supStatTotal');
-  if (elTotal) elTotal.textContent = total;
-
-  const elActive = document.getElementById('supStatActive');
-  if (elActive) elActive.textContent = active;
-
-  const elInactive = document.getElementById('supStatInactive');
-  if (elInactive) elInactive.textContent = inactive;
-
-  const elPreferred = document.getElementById('supStatPreferred');
-  if (elPreferred) elPreferred.textContent = preferred;
-
-  const elOutstanding = document.getElementById('supStatOutstanding');
-  if (elOutstanding) elOutstanding.textContent = outstanding;
-
-  const elRecent = document.getElementById('supStatRecent');
-  if (elRecent) elRecent.textContent = recent;
+  const elTabPreferred = document.getElementById('tabSupPreferred');
+  if (elTabPreferred) elTabPreferred.textContent = `Preferred (${preferred})`;
 
   let filtered = suppliers;
   if (suppliersFilter === 'active') {
@@ -3720,19 +4676,7 @@ function renderSupplierDashboard() {
   emptyState.style.display = 'none';
   tableContainer.style.display = 'block';
 
-  tbody.innerHTML = filtered.map(s => {
-    let lastPurchaseStr = '—';
-    if (typeof PurchaseService !== 'undefined') {
-      const pList = PurchaseService.getAll() || [];
-      const supPurchases = pList.filter(p => p.supplierId === s.id || p.supplierId === s.name);
-      if (supPurchases.length > 0) {
-        supPurchases.sort((a, b) => new Date(b.purchaseDate).getTime() - new Date(a.purchaseDate).getTime());
-        const latest = supPurchases[0];
-        const d = new Date(latest.purchaseDate);
-        lastPurchaseStr = `${latest.purchaseNumber || latest.id} (${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })})`;
-      }
-    }
-
+  tbody.innerHTML = filtered.map((s, index) => {
     const statusLabel = s.isActive ? 'Active' : 'Inactive';
     const statusColor = s.isActive ? '#10b981' : '#6b7280';
     const statusBg = s.isActive ? '#ecfdf5' : '#f3f4f6';
@@ -3745,6 +4689,7 @@ function renderSupplierDashboard() {
 
     return `
       <tr style="border-bottom:1px solid var(--border-light); height:48px;">
+        <td style="padding:12px 14px; font-family:var(--mono); color:var(--text-3); font-weight:500;">${index + 1}</td>
         <td style="padding:12px 14px; font-weight:600; color:var(--text);">
           <div style="display:flex; align-items:center;">
             ${s.name}
@@ -3761,7 +4706,6 @@ function renderSupplierDashboard() {
             ${statusLabel}
           </span>
         </td>
-        <td style="padding:12px 14px; font-size:13px; color:var(--text-2); font-weight:500;">${lastPurchaseStr}</td>
       </tr>
     `;
   }).join('');
@@ -4488,7 +5432,7 @@ function renderInventoryTable() {
     const categoryStr = p._cat || p.categoryId || '—';
 
     return `
-      <tr onclick="window._showProductDetails('${p.id}')" style="border-bottom:1px solid var(--border-light); height:48px; cursor:pointer;">
+      <tr onclick="window._showProductDetails('${p.id}')" style="border-bottom:1px solid var(--border-light); height:48px; cursor:pointer;" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._showProductDetails('${p.id}');}" aria-label="View details for product ${p.name || ''}">
         <td style="padding:12px 14px; font-weight:600; color:var(--text);">
           <div style="font-weight:600; color:var(--text);">${p.name || ''}</div>
           <div style="font-size:11px; color:var(--text-3); font-weight:normal;">${p.brand || 'Generic'}</div>
@@ -4662,8 +5606,10 @@ const pmPageSize = 25;
 let pmSelectedProductIds = new Set();
 let pmIsInitialized = false;
 let pmDashboardFilter = null;
+let purchasingTab = 'purchase_orders';
 let purchasesFilter = 'all';
 let suppliersFilter = 'all';
+let historyFilter = 'completed';
 let pmTotalPages = 1;
 
 function initPMDropdowns() {
@@ -5450,7 +6396,7 @@ const CommandRegistry = {
     { id: 'open_import_center', name: 'Open Import Center', category: 'Navigation', action: () => window._showImportCenter() },
     { id: 'open_orders', name: 'Open Orders', category: 'Navigation', action: () => window._showOrdersList() },
     { id: 'open_history', name: 'Open History', category: 'Navigation', action: () => window._showHistoryView('completed') },
-    { id: 'open_purchases', name: 'Open Purchases', category: 'Navigation', action: () => window._showPurchasesDashboard() },
+    { id: 'open_purchasing', name: 'Open Purchasing', category: 'Navigation', action: () => window._showPurchasesDashboard() },
     { id: 'open_suppliers', name: 'Open Suppliers', category: 'Navigation', action: () => window._showSupplierDashboard() },
     { id: 'open_customers', name: 'Open Customers', category: 'Navigation', action: () => {
       UIRenderer.showToast('Customers module coming soon', 'info');
@@ -5542,7 +6488,7 @@ function renderCommandPalette(filterText = '') {
     html += `<div style="padding:6px 12px 2px; font-size:10px; font-weight:600; text-transform:uppercase; color:var(--text-3); letter-spacing:0.05em;">${cat}</div>`;
     grouped[cat].forEach(c => {
       html += `
-        <div class="command-palette-item" data-id="${c.id}" data-index="${itemIndex}" style="padding:10px 12px; font-size:13px; font-weight:500; color:var(--text); cursor:pointer; display:flex; align-items:center; justify-content:space-between; border-radius:6px; margin:2px 4px;" onclick="window._executeCommand('${c.id}', '${encodeURIComponent(filterText)}')">
+        <div class="command-palette-item" data-id="${c.id}" data-index="${itemIndex}" style="padding:10px 12px; font-size:13px; font-weight:500; color:var(--text); cursor:pointer; display:flex; align-items:center; justify-content:space-between; border-radius:6px; margin:2px 4px;" onclick="window._executeCommand('${c.id}', '${encodeURIComponent(filterText)}')" role="option" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._executeCommand('${c.id}', '${encodeURIComponent(filterText)}');}">
           <span>${c.name}</span>
           <span style="font-size:10px; color:var(--text-3); background:var(--bg); padding:2px 6px; border-radius:4px; border:1px solid var(--border-light); text-transform:uppercase;">${cat}</span>
         </div>`;

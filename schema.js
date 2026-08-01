@@ -497,6 +497,7 @@ const Schema = (function () {
     DRAFT: 'draft',
     PENDING: 'pending',
     APPROVED: 'approved',
+    ORDERED: 'ordered',
     PARTIALLY_RECEIVED: 'partially_received',
     RECEIVED: 'received',
     CANCELLED: 'cancelled'

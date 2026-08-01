@@ -138,6 +138,28 @@ var ColumnMapper = (function () {
     return letter;
   }
 
+  /**
+   * Check if a normalized header is generic and should not be automatically matched
+   * via substring/fuzzy checks to business fields.
+   */
+  function isGenericHeader(normalized) {
+    if (!normalized) return true;
+    var genericPatterns = [
+      /^column\d*[a-z]?$/i,
+      /^field\d*$/i,
+      /^unnamed\d*$/i,
+      /^sheet\d*$/i,
+      /^data\d*$/i,
+      /^value\d*$/i
+    ];
+    for (var i = 0; i < genericPatterns.length; i++) {
+      if (genericPatterns[i].test(normalized)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   // ─────────────────────────────────────────────
   // Matching engine
   // ─────────────────────────────────────────────
@@ -185,6 +207,7 @@ var ColumnMapper = (function () {
       var field = fields[f];
       var terms = DICTIONARY[field];
       var bestScore = 0;
+      var isExact = false;
 
       // Check each synonym for this field
       for (var t = 0; t < terms.length; t++) {
@@ -193,7 +216,10 @@ var ColumnMapper = (function () {
         if (normalized === term) {
           // Exact match — highest confidence
           var score = 10 + 7 + 3; // base + substring bonus + exact bonus
-          if (score > bestScore) bestScore = score;
+          if (score > bestScore) {
+            bestScore = score;
+            isExact = true;
+          }
         } else if (normalized.length >= MIN_HEADER_LENGTH &&
                    (normalized.indexOf(term) !== -1 || term.indexOf(normalized) !== -1)) {
           // Substring match — score based on term length (longer = more specific)
@@ -206,12 +232,15 @@ var ColumnMapper = (function () {
           } else {
             subScore = 3 + 3; // weak: short/generic term
           }
-          if (subScore > bestScore) bestScore = subScore;
+          if (subScore > bestScore) {
+            bestScore = subScore;
+            isExact = false; // explicitly reset if substring is higher than previous
+          }
         }
       }
 
       if (bestScore > 0) {
-        candidates.push({ field: field, score: bestScore });
+        candidates.push({ field: field, score: bestScore, isExact: isExact });
       }
     }
 
@@ -259,42 +288,67 @@ var ColumnMapper = (function () {
       };
     }
 
-    // Score every column
+    // Phase 1: Score every column and filter candidates for generic headers
+    var allPairs = [];
     for (var i = 0; i < headerRow.length; i++) {
       var raw = headerRow[i];
       var normalized = normalizeHeader(raw);
-      var col = colLetter(i);
-
-      if (!normalized) {
-        // Empty column — skip
-        continue;
-      }
+      if (!normalized) continue;
 
       var candidates = scoreHeader(normalized);
-      var bestField = null;
-      var bestConfidence = 0;
+      var generic = isGenericHeader(normalized);
 
-      // Pick the best candidate that hasn't been used yet
       for (var c = 0; c < candidates.length; c++) {
-        if (!usedFields[candidates[c].field]) {
-          bestField = candidates[c].field;
-          bestConfidence = toConfidence(candidates[c].score);
-          break;
+        var cand = candidates[c];
+        // If the header is generic, only allow exact matches (score = 20)
+        if (generic && !cand.isExact) {
+          continue;
         }
-      }
 
-      if (bestField && bestConfidence >= MINIMUM_CONFIDENCE) {
-        usedFields[bestField] = true;
-        mappedColumns[i] = true;
-        mapping[bestField] = {
-          header: String(raw).trim(),
-          field: bestField,
-          confidence: bestConfidence,
-          required: REQUIRED_FIELDS.indexOf(bestField) !== -1
+        allPairs.push({
+          colIndex: i,
+          rawHeader: raw,
+          colLetter: colLetter(i),
+          field: cand.field,
+          score: cand.score,
+          confidence: toConfidence(cand.score)
+        });
+      }
+    }
+
+    // Phase 2: Sort all pairs by score descending, then by column index (to keep it deterministic)
+    allPairs.sort(function (a, b) {
+      if (b.score !== a.score) {
+        return b.score - a.score;
+      }
+      return a.colIndex - b.colIndex;
+    });
+
+    // Phase 3: Map columns uniquely based on sorted priority pairs
+    for (var p = 0; p < allPairs.length; p++) {
+      var pair = allPairs[p];
+      if (!mappedColumns[pair.colIndex] && !usedFields[pair.field] && pair.confidence >= MINIMUM_CONFIDENCE) {
+        mappedColumns[pair.colIndex] = true;
+        usedFields[pair.field] = true;
+
+        mapping[pair.field] = {
+          header: String(pair.rawHeader).trim(),
+          field: pair.field,
+          confidence: pair.confidence,
+          required: REQUIRED_FIELDS.indexOf(pair.field) !== -1
         };
-      } else {
+      }
+    }
+
+    // Phase 4: Identify unmapped columns
+    for (var i = 0; i < headerRow.length; i++) {
+      var raw = headerRow[i];
+      var normalized = normalizeHeader(raw);
+      if (!normalized) continue; // Skip completely empty columns
+
+      if (!mappedColumns[i]) {
         unmapped.push({
-          column: col,
+          column: colLetter(i),
           header: String(raw).trim(),
           index: i
         });

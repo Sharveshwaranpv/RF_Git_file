@@ -47,11 +47,12 @@ const UIRenderer = (function () {
     productDetailsView: 'sidebarInventory',
     purchasesDashboardView: 'sidebarPurchases',
     purchaseOrderDetailsView: 'sidebarPurchases',
-    supplierDashboardView: 'sidebarSuppliers',
+    supplierDetailsView: 'sidebarPurchases',
+    goodsReceiptDetailsView: 'sidebarPurchases',
   };
 
   function showView(viewName) {
-    const views = ['productSearchView', 'ordersListView', 'orderDetailView', 'searchView', 'historyView', 'inventoryView', 'importCenterView', 'productDetailsView', 'purchasesDashboardView', 'purchaseOrderDetailsView', 'supplierDashboardView'];
+    const views = ['productSearchView', 'ordersListView', 'orderDetailView', 'searchView', 'historyView', 'inventoryView', 'importCenterView', 'productDetailsView', 'purchasesDashboardView', 'purchaseOrderDetailsView', 'supplierDetailsView', 'goodsReceiptDetailsView'];
     
     const prevViewId = currentActiveViewId;
     currentActiveViewId = viewName;
@@ -196,8 +197,8 @@ const UIRenderer = (function () {
           : 'Location TBA';
 
         html += `
-          <div class="prod-card" onclick="${onProductClickFn}(${p.id})" role="button" tabindex="0"
-            onkeydown="if(event.key==='Enter')${onProductClickFn}(${p.id})">
+          <div class="prod-card" onclick="${onProductClickFn}('${p.id}')" role="button" tabindex="0"
+            onkeydown="if(event.key==='Enter')${onProductClickFn}('${p.id}')">
             <div class="prod-info">
               <div class="prod-name">${p.name}</div>
               <div class="prod-cat">${subtitle}</div>
@@ -262,18 +263,18 @@ const UIRenderer = (function () {
             const unitHtml = unitOpts && allowedUnits.length > 1 && !isCompleted
               ? `<select style="font-size:10px; padding:1px 2px; border:1px solid var(--border); border-radius:3px; background:var(--surface); color:var(--text); font-family:var(--sans); cursor:pointer; height:20px; outline:none;"
                   data-variant="${btoa(JSON.stringify(item.variant || ''))}"
-                  onchange="window._listChangeUnit(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value, this.dataset.variant)" onclick="event.stopPropagation();">${unitOpts}</select>`
+                  onchange="window._listChangeUnit(${o.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', this.value, this.dataset.variant)" onclick="event.stopPropagation();">${unitOpts}</select>`
               : `<span style="font-size:10px; color:var(--text-3); font-weight:600;">${sym}</span>`;
             const stepperHtml = !isCompleted
               ? `<div class="qty-stepper xs" style="display:inline-flex; align-items:center;">
-                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._listStepQty(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', -1)">−</button>
+                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._listStepQty(${o.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', -1)">−</button>
                   <input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="min-width:24px; width:auto; height:20px; font-size:11px; text-align:center; padding:0 2px; -moz-appearance:textfield;" onclick="event.stopPropagation();" />
-                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._listStepQty(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', 1)">+</button>
+                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._listStepQty(${o.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', 1)">+</button>
                 </div>`
               : `<span style="font-size:12px;">${item.qty}</span>`;
             const removeHtml = !isCompleted
               ? `<button style="background:none; border:none; cursor:pointer; color:var(--text-3); padding:2px; font-size:12px; line-height:1; border-radius:3px; transition:color .15s;"
-                  onclick="event.stopPropagation(); window._listRemoveItem(${o.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}')" title="Remove item">
+                  onclick="event.stopPropagation(); window._listRemoveItem(${o.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}')" title="Remove item">
                   <i class="ti ti-x" aria-hidden="true"></i>
                 </button>`
               : '';
@@ -310,21 +311,21 @@ const UIRenderer = (function () {
             <div style="display:flex; justify-content:space-between; align-items:center;">
               <div style="display:flex; align-items:center; gap:6px;">
                 <span style="font-weight:600; font-size:15px; color:var(--text);">${displayName}</span>
-                <i class="ti ti-pencil" onclick="event.stopPropagation(); window._wsEditCustomerNamePrompt(${o.id})" style="font-size:12px; opacity:0.6; cursor:pointer;" title="Edit customer name"></i>
+                <i class="ti ti-pencil" onclick="event.stopPropagation(); window._wsEditCustomerNamePrompt(${o.id})" style="font-size:12px; opacity:0.6; cursor:pointer;" title="Edit customer name" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();window._wsEditCustomerNamePrompt(${o.id});}"></i>
               </div>
               <div style="display:flex; align-items:center; gap:8px;">
-                <div class="status-dropdown-wrap" onclick="event.stopPropagation();window._toggleStatusDropdown(${o.id}, event)">
+                <div class="status-dropdown-wrap" onclick="event.stopPropagation();window._toggleStatusDropdown(${o.id}, event)" role="button" aria-haspopup="listbox" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();window._toggleStatusDropdown(${o.id}, event);}">
                   <span class="status-badge" style="background:${cfg.bg};color:${cfg.color};border:1px solid ${cfg.color}22">
                     ${cfg.label}
                   </span>
                   <div class="status-dropdown" id="statusDropdown_${o.id}">
-                    <div class="status-dropdown-item${o.status === 'pending' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'pending')">
+                    <div class="status-dropdown-item${o.status === 'pending' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'pending')" role="option" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._setOrderStatus(${o.id}, 'pending');}">
                       <span class="status-dot" style="background:#DC2626"></span> Pending
                     </div>
-                    <div class="status-dropdown-item${o.status === 'picking' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'picking')">
+                    <div class="status-dropdown-item${o.status === 'picking' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'picking')" role="option" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._setOrderStatus(${o.id}, 'picking');}">
                       <span class="status-dot" style="background:#D97706"></span> Picking
                     </div>
-                    <div class="status-dropdown-item${o.status === 'completed' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'completed')">
+                    <div class="status-dropdown-item${o.status === 'completed' ? ' active' : ''}" onclick="window._setOrderStatus(${o.id}, 'completed')" role="option" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._setOrderStatus(${o.id}, 'completed');}">
                       <span class="status-dot" style="background:#16A34A"></span> Completed
                     </div>
                   </div>
@@ -444,18 +445,18 @@ const UIRenderer = (function () {
       </div>
       <div class="order-info-row">
         <span class="order-info-label">Status</span>
-        <div class="status-dropdown-wrap" onclick="window._toggleStatusDropdown(${order.id}, event)">
+        <div class="status-dropdown-wrap" onclick="window._toggleStatusDropdown(${order.id}, event)" role="button" aria-haspopup="listbox" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();window._toggleStatusDropdown(${order.id}, event);}">
           <span class="status-badge" style="background:${cfg.bg};color:${cfg.color};border:1px solid ${cfg.color}22">
             ${cfg.label}
           </span>
           <div class="status-dropdown" id="statusDropdown_${order.id}">
-            <div class="status-dropdown-item${order.status === 'pending' ? ' active' : ''}" onclick="window._setOrderStatus(${order.id}, 'pending')">
+            <div class="status-dropdown-item${order.status === 'pending' ? ' active' : ''}" onclick="window._setOrderStatus(${order.id}, 'pending')" role="option" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._setOrderStatus(${order.id}, 'pending');}">
               <span class="status-dot" style="background:#DC2626"></span> Pending
             </div>
-            <div class="status-dropdown-item${order.status === 'picking' ? ' active' : ''}" onclick="window._setOrderStatus(${order.id}, 'picking')">
+            <div class="status-dropdown-item${order.status === 'picking' ? ' active' : ''}" onclick="window._setOrderStatus(${order.id}, 'picking')" role="option" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._setOrderStatus(${order.id}, 'picking');}">
               <span class="status-dot" style="background:#D97706"></span> Picking
             </div>
-            <div class="status-dropdown-item${order.status === 'completed' ? ' active' : ''}" onclick="window._setOrderStatus(${order.id}, 'completed')">
+            <div class="status-dropdown-item${order.status === 'completed' ? ' active' : ''}" onclick="window._setOrderStatus(${order.id}, 'completed')" role="option" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._setOrderStatus(${order.id}, 'completed');}">
               <span class="status-dot" style="background:#16A34A"></span> Completed
             </div>
           </div>
@@ -504,14 +505,14 @@ const UIRenderer = (function () {
               const unitHtml = unitOpts && allowedUnits.length > 1 && !isCompleted
                 ? `<select style="font-size:10px; padding:1px 2px; border:1px solid var(--border); border-radius:3px; background:var(--surface); color:var(--text); font-family:var(--sans); cursor:pointer; height:20px; outline:none;"
                     data-variant="${btoa(JSON.stringify(item.variant || ''))}"
-                    onchange="window._detailChangeUnit(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value, this.dataset.variant)" onclick="event.stopPropagation();">${unitOpts}</select>`
+                    onchange="window._detailChangeUnit(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', this.value, this.dataset.variant)" onclick="event.stopPropagation();">${unitOpts}</select>`
                 : `<span class="unit-label" style="font-size:11px; font-weight:600; color:var(--text-3); text-transform:lowercase;">${sym}</span>`;
 
               const qtyHtml = !isCompleted
                 ? `<input type="number" class="qty-value" value="${item.qty}" min="${minVal}" step="${stepVal}" style="min-width:32px; width:auto; font-size:11px; height:24px; text-align:center; padding:0 4px; border:1px solid var(--border-md); border-radius:3px; background:var(--surface); color:var(--text); font-family:var(--sans); outline:none; -moz-appearance:textfield;"
-                    onchange="window._detailQtyCommit(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value)"
-                    onkeydown="if(event.key==='ArrowUp'){event.preventDefault();window._stepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', 1);}
-                      else if(event.key==='ArrowDown'){event.preventDefault();window._stepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', -1);}"
+                    onchange="window._detailQtyCommit(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', this.value)"
+                    onkeydown="if(event.key==='ArrowUp'){event.preventDefault();window._stepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', 1);}
+                      else if(event.key==='ArrowDown'){event.preventDefault();window._stepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', -1);}"
                     onclick="event.stopPropagation();" />`
                 : `<span style="font-size:12px; font-weight:500;">${item.qty}</span>`;
 
@@ -527,9 +528,9 @@ const UIRenderer = (function () {
                 <td><span class="loc-badge sm" style="text-align:center;">${formatShortFn(item) || '-'}</span></td>
                 <td class="pick-qty-cell" style="display:flex; align-items:center; gap:6px;">
                   ${!isCompleted ? `<div class="qty-stepper sm">
-                    <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', -1)">-</button>
+                    <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', -1)">-</button>
                     ${qtyHtml}
-                    <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', 1)">+</button>
+                    <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._stepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', 1)">+</button>
                   </div>` : qtyHtml}
                   ${unitHtml}
                 </td>
@@ -539,13 +540,13 @@ const UIRenderer = (function () {
                     ${!isCompleted
                       ? `<input type="number" step="0.01" min="0" value="${totalPrice.toFixed(2)}"
                           style="width:60px; text-align:right; padding:2px 4px; border-radius:4px; border:1px solid var(--border-md); background:var(--surface); color:var(--text); font-family:var(--mono); font-size:11px; outline:none;"
-                          onchange="window._onTotalPriceEdit(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}', this.value)"
+                          onchange="window._onTotalPriceEdit(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', this.value)"
                           onclick="event.stopPropagation();" />`
                       : `<span style="font-family:var(--mono); font-size:11px;">${totalPrice.toFixed(2)}</span>`}
                   </div>
                 </td>
                 <td class="pick-action-cell">
-                  ${!isCompleted ? `<button class="del-btn" onclick="event.stopPropagation();window._removeItem(${order.id}, ${item.productId}, '${item.unit}', '${item.grade || ''}')" title="Remove item">
+                  ${!isCompleted ? `<button class="del-btn" onclick="event.stopPropagation();window._removeItem(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}')" title="Remove item">
                     <i class="ti ti-trash" aria-hidden="true"></i>
                   </button>` : ''}
                 </td>
@@ -587,7 +588,7 @@ const UIRenderer = (function () {
     setActionBar(
       '<i class="ti ti-file-invoice" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>' +
       '<span class="page-title">' + displayName + '</span>' +
-      '<i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(' + order.id + ')" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name"></i>' +
+      '<i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(' + order.id + ')" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name" role="button" tabindex="0" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();window._wsEditCustomerNamePrompt(' + order.id + ');}"></i>' +
       '<span class="page-subtitle" style="font-family:var(--mono)">Ref: ' + order.ref + '</span>',
       '<button class="btn-header primary" onclick="window._openNewOrderFromDetail()" style="padding:5px 12px;font-size:12px"><i class="ti ti-plus" aria-hidden="true"></i> New Order</button>' +
       '<button class="btn-ghost" onclick="window._deleteOrder(' + order.id + ')"><i class="ti ti-trash" aria-hidden="true"></i> Delete</button>'
@@ -619,6 +620,7 @@ const UIRenderer = (function () {
             placeholder="Search products, brands, or local names…"
             autocomplete="off"
             spellcheck="false"
+            aria-label="Search products, brands, or local names"
           />
         </div>
         <div class="cats" id="catPills"></div>
@@ -629,7 +631,7 @@ const UIRenderer = (function () {
     setActionBar(
       '<i class="ti ti-search" aria-hidden="true" style="font-size:18px;color:var(--blue)"></i>' +
       '<span class="page-title">Add Products \u2014 ' + displayName + '</span>' +
-      '<i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(' + order.id + ')" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name"></i>' +
+      '<i class="ti ti-pencil" onclick="window._wsEditCustomerNamePrompt(' + order.id + ')" style="font-size:12px; cursor:pointer; opacity:0.6; margin-left:4px;" title="Edit customer name" role="button" tabindex="0" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();window._wsEditCustomerNamePrompt(' + order.id + ');}"></i>' +
       '<span class="page-subtitle" style="font-family:var(--mono)">Ref: ' + order.ref + '</span>',
       '<button class="btn-ghost" onclick="window._closeSearch()"><i class="ti ti-x" aria-hidden="true"></i> Close Search</button>'
     );
@@ -669,8 +671,8 @@ const UIRenderer = (function () {
 
     const customDateHtml = filters.dateRange === 'custom' ? `
       <div style="display:flex;gap:8px;margin-top:8px">
-        <input type="date" class="form-input" id="historyDateFrom" value="${filters.dateFrom || ''}" style="flex:1" />
-        <input type="date" class="form-input" id="historyDateTo" value="${filters.dateTo || ''}" style="flex:1" />
+        <input type="date" class="form-input" id="historyDateFrom" value="${filters.dateFrom || ''}" style="flex:1" aria-label="Date From" />
+        <input type="date" class="form-input" id="historyDateTo" value="${filters.dateTo || ''}" style="flex:1" aria-label="Date To" />
       </div>
     ` : '';
 
@@ -692,7 +694,7 @@ const UIRenderer = (function () {
         const displayName = o.customerName || 'Walk-in';
         return `
           <div class="order-card" style="align-items:center" onclick="if(event.target.closest('.history-item-check'))return;window._openOrder(${o.id})" role="button" tabindex="0"
-            onkeydown="if(event.key==='Enter')window._openOrder(${o.id})">
+            onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window._openOrder(${o.id});}">
             <input type="checkbox" class="history-item-check" data-id="${o.id}"
               onclick="event.stopPropagation();window._onHistorySelectionChange()" />
             <div class="order-card-main">
@@ -738,12 +740,12 @@ const UIRenderer = (function () {
           <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
             <div class="search-wrap" style="flex:1;min-width:200px">
               <i class="ti ti-search search-icon" aria-hidden="true"></i>
-              <input class="search-input" id="historySearchInput" type="text" placeholder="Search by name, ref, phone, product..." value="${filters.query || ''}" autocomplete="off" />
+              <input class="search-input" id="historySearchInput" type="text" placeholder="Search by name, ref, phone, product..." value="${filters.query || ''}" autocomplete="off" aria-label="Search history by name, ref, phone, or product" />
             </div>
-            <select class="form-input" id="historyDateFilter" style="width:140px">
+            <select class="form-input" id="historyDateFilter" style="width:140px" aria-label="Filter by date range">
               ${dateSelectHtml}
             </select>
-            <select class="form-input" id="historySortFilter" style="width:140px">
+            <select class="form-input" id="historySortFilter" style="width:140px" aria-label="Sort history by">
               ${sortSelectHtml}
             </select>
           </div>

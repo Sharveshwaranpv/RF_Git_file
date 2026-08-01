@@ -46,43 +46,191 @@ var ImportCenterController = (function () {
 
     var items = ReviewQueueService.generateReviewItemsFromAnalysis(analysis);
 
+    // Separate duplicates (enriched) from other review types (basic)
+    var duplicateItems = items.filter(function (i) { return i.reviewType === 'Duplicate'; });
+    var otherItems = items.filter(function (i) { return i.reviewType !== 'Duplicate'; });
+
+    // Build summary section
+    var totalItems = items.length;
+    var summaryHtml = '';
+    if (totalItems > 0) {
+      var summaryParts = [];
+      if (duplicateItems.length > 0) summaryParts.push(duplicateItems.length + ' duplicate' + (duplicateItems.length === 1 ? '' : 's'));
+      var conflictCount = otherItems.filter(function (i) { return i.reviewType === 'Existing Product Conflict'; }).length;
+      if (conflictCount > 0) summaryParts.push(conflictCount + ' existing product conflict' + (conflictCount === 1 ? '' : 's'));
+      var typoCount = otherItems.filter(function (i) { return i.reviewType === 'Similar Product'; }).length;
+      if (typoCount > 0) summaryParts.push(typoCount + ' possible typo' + (typoCount === 1 ? '' : 's'));
+      var incompleteCount = otherItems.filter(function (i) { return i.reviewType === 'Incomplete Product'; }).length;
+      if (incompleteCount > 0) summaryParts.push(incompleteCount + ' incomplete product' + (incompleteCount === 1 ? '' : 's'));
+      var errorCount = otherItems.filter(function (i) { return i.reviewType === 'Data Type Error'; }).length;
+      if (errorCount > 0) summaryParts.push(errorCount + ' data type error' + (errorCount === 1 ? '' : 's'));
+
+      summaryHtml = '<div style="border:1px solid var(--border-md); border-radius:8px; padding:14px 16px; background:var(--bg); margin-bottom:16px;">' +
+        '<div style="font-size:14px; font-weight:600; color:var(--text); margin-bottom:4px;">' + totalItems + ' item' + (totalItems === 1 ? '' : 's') + ' require review</div>' +
+        '<div style="font-size:12px; color:var(--text-3);">' + summaryParts.join(' &middot; ') + '</div>' +
+        '</div>';
+    }
+
+    // Build duplicate cards with side-by-side comparison
+    var duplicateHtml = '';
+    if (duplicateItems.length > 0) {
+      var cardsHtml = duplicateItems.map(function(item) {
+        var matchedFields = item.matchedFields || ['productName'];
+        var duplicateRows = item.duplicateRows || [];
+
+        // First duplicate row (imported, left side)
+        var importedRow = {
+          productName: item.productName,
+          sku: item.sku || '',
+          category: item.category || '',
+          brand: item.brand || '',
+          barcode: item.barcode || '',
+          rowNumber: item.rowNumbers && item.rowNumbers[0] ? item.rowNumbers[0] : ''
+        };
+
+        // Render comparison rows
+        var comparisonHtml = duplicateRows.map(function(dup) {
+          return '<div style="border:1px solid var(--border-light); border-radius:6px; padding:10px; background:var(--surface); margin-bottom:8px;">' +
+            '<div style="display:grid; grid-template-columns:1fr 1fr; gap:16px;">' +
+              // LEFT: Imported
+              '<div>' +
+                '<div style="font-size:10px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Imported (Row ' + dup.rowNumber + ')</div>' +
+                _renderField('Product Name', dup.productName, matchedFields.indexOf('productName') !== -1) +
+                _renderField('SKU', dup.sku, matchedFields.indexOf('sku') !== -1) +
+                _renderField('Category', dup.category, false) +
+                _renderField('Brand', dup.brand, false) +
+                _renderField('Barcode', dup.barcode, matchedFields.indexOf('barcode') !== -1) +
+              '</div>' +
+              // RIGHT: Existing (first occurrence)
+              '<div>' +
+                '<div style="font-size:10px; font-weight:600; color:var(--text-3); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:8px;">Existing (Row ' + importedRow.rowNumber + ')</div>' +
+                _renderField('Product Name', importedRow.productName, matchedFields.indexOf('productName') !== -1) +
+                _renderField('SKU', importedRow.sku, matchedFields.indexOf('sku') !== -1) +
+                _renderField('Category', importedRow.category, false) +
+                _renderField('Brand', importedRow.brand, false) +
+                _renderField('Barcode', importedRow.barcode, matchedFields.indexOf('barcode') !== -1) +
+              '</div>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+
+        return '<div style="border:1px solid var(--border-light); border-radius:6px; padding:12px; background:var(--surface); font-size:12px; line-height:1.5; margin-bottom:8px;">' +
+          '<div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">' +
+            '<div style="font-weight:600; color:var(--text);">' + item.productName + '</div>' +
+            '<div style="font-size:11px; color:var(--text-3);">' + item.occurrences + ' occurrences (Rows ' + item.rowNumbers.join(', ') + ')</div>' +
+          '</div>' +
+          '<div style="font-size:11px; color:var(--text-3); margin-bottom:10px;">Matched on: <span style="color:var(--text); font-weight:500;">' + matchedFields.join(', ') + '</span></div>' +
+          comparisonHtml +
+        '</div>';
+      }).join('');
+
+      duplicateHtml = '<div class="collapsible-group" style="border:1px solid var(--border-md); border-radius:8px; overflow:hidden; background:var(--bg); margin-bottom:12px;">' +
+        '<div class="collapsible-header" onclick="window._toggleWorkspaceGroup(this)" style="display:flex; align-items:center; justify-content:space-between; padding:12px 16px; background:var(--surface); cursor:pointer; user-select:none; font-weight:600; font-size:13px; color:var(--text);">' +
+          '<span>Duplicate Products (' + duplicateItems.length + ')</span>' +
+          '<i class="ti ti-chevron-down toggle-icon" style="transition:transform 0.2s;"></i>' +
+        '</div>' +
+        '<div class="collapsible-content" style="display:none; border-top:1px solid var(--border-light); padding:16px; flex-direction:column; max-height:400px; overflow-y:auto;">' +
+          cardsHtml +
+        '</div>' +
+      '</div>';
+    }
+
+    // Build other review type groups (existing conflicts, typos, incomplete, errors)
     var groupsData = [
-      { type: 'Duplicate', title: 'Duplicate Products', items: items.filter(function (i) { return i.reviewType === 'Duplicate'; }) },
-      { type: 'Existing Product Conflict', title: 'Existing Products', items: items.filter(function (i) { return i.reviewType === 'Existing Product Conflict'; }) },
-      { type: 'Similar Product', title: 'Possible Typos', items: items.filter(function (i) { return i.reviewType === 'Similar Product'; }) },
-      { type: 'Incomplete Product', title: 'Missing Required Fields', items: items.filter(function (i) { return i.reviewType === 'Incomplete Product'; }) },
-      { type: 'Data Type Error', title: 'Data Type Errors', items: items.filter(function (i) { return i.reviewType === 'Data Type Error'; }) }
+      { type: 'Existing Product Conflict', title: 'Existing Products', items: otherItems.filter(function (i) { return i.reviewType === 'Existing Product Conflict'; }) },
+      { type: 'Similar Product', title: 'Possible Typos', items: otherItems.filter(function (i) { return i.reviewType === 'Similar Product'; }) },
+      { type: 'Incomplete Product', title: 'Missing Required Fields', items: otherItems.filter(function (i) { return i.reviewType === 'Incomplete Product'; }) },
+      { type: 'Data Type Error', title: 'Data Type Errors', items: otherItems.filter(function (i) { return i.reviewType === 'Data Type Error'; }) }
     ];
 
-    container.innerHTML = groupsData.map(function (group) {
+    var otherGroupsHtml = groupsData.map(function (group) {
       if (group.items.length === 0) return '';
 
       var itemsHtml = group.items.map(function (item) {
-        return `<div style="border:1px solid var(--border-light); border-radius:6px; padding:12px; background:var(--surface); font-size:12px; line-height:1.5; margin-bottom:8px;">
-          <div style="font-weight:600; color:var(--text); margin-bottom:6px;">Product: ${item.productName}</div>
-          <div style="display:grid; grid-template-columns: 100px 1fr; gap:8px;">
-            <span style="color:var(--text-3); font-weight:500;">Imported Value</span>
-            <span style="color:var(--text); word-break:break-all;">${item.importedValue}</span>
-            
-            <span style="color:var(--text-3); font-weight:500;">Detected Issue</span>
-            <span style="color:var(--text);">${item.issue}</span>
-            
-            <span style="color:var(--text-3); font-weight:500;">Suggestion</span>
-            <span style="color:var(--blue); font-weight:500;">${item.suggestion}</span>
-          </div>
-        </div>`;
+        return '<div style="border:1px solid var(--border-light); border-radius:6px; padding:12px; background:var(--surface); font-size:12px; line-height:1.5; margin-bottom:8px;">' +
+          '<div style="font-weight:600; color:var(--text); margin-bottom:6px;">Product: ' + item.productName + '</div>' +
+          '<div style="display:grid; grid-template-columns: 100px 1fr; gap:8px;">' +
+            '<span style="color:var(--text-3); font-weight:500;">Imported Value</span>' +
+            '<span style="color:var(--text); word-break:break-all;">' + item.importedValue + '</span>' +
+            '<span style="color:var(--text-3); font-weight:500;">Detected Issue</span>' +
+            '<span style="color:var(--text);">' + item.issue + '</span>' +
+            '<span style="color:var(--text-3); font-weight:500;">Suggestion</span>' +
+            '<span style="color:var(--blue); font-weight:500;">' + item.suggestion + '</span>' +
+          '</div>' +
+        '</div>';
       }).join('');
 
-      return `<div class="collapsible-group" style="border:1px solid var(--border-md); border-radius:8px; overflow:hidden; background:var(--bg); margin-bottom:12px;">
-        <div class="collapsible-header" onclick="window._toggleWorkspaceGroup(this)" style="display:flex; align-items:center; justify-content:space-between; padding:12px 16px; background:var(--surface); cursor:pointer; user-select:none; font-weight:600; font-size:13px; color:var(--text);">
-          <span>${group.title} (${group.items.length})</span>
-          <i class="ti ti-chevron-down toggle-icon" style="transition:transform 0.2s;"></i>
-        </div>
-        <div class="collapsible-content" style="display:none; border-top:1px solid var(--border-light); padding:16px; flex-direction:column; max-height:300px; overflow-y:auto;">
-          ${itemsHtml}
-        </div>
-      </div>`;
+      return '<div class="collapsible-group" style="border:1px solid var(--border-md); border-radius:8px; overflow:hidden; background:var(--bg); margin-bottom:12px;">' +
+        '<div class="collapsible-header" onclick="window._toggleWorkspaceGroup(this)" style="display:flex; align-items:center; justify-content:space-between; padding:12px 16px; background:var(--surface); cursor:pointer; user-select:none; font-weight:600; font-size:13px; color:var(--text);">' +
+          '<span>' + group.title + ' (' + group.items.length + ')</span>' +
+          '<i class="ti ti-chevron-down toggle-icon" style="transition:transform 0.2s;"></i>' +
+        '</div>' +
+        '<div class="collapsible-content" style="display:none; border-top:1px solid var(--border-light); padding:16px; flex-direction:column; max-height:300px; overflow-y:auto;">' +
+          itemsHtml +
+        '</div>' +
+      '</div>';
     }).join('');
+
+    container.innerHTML = summaryHtml + duplicateHtml + otherGroupsHtml;
+  }
+
+  /**
+   * Render a single field row. Highlights if the field is in the matched set.
+   */
+  function _renderField(label, value, highlighted) {
+    var displayValue = value || '\u2014';
+    var valueStyle = highlighted
+      ? 'color:var(--text); font-weight:600; background:rgba(251,191,36,0.15); padding:1px 4px; border-radius:3px;'
+      : 'color:var(--text);';
+    return '<div style="display:flex; gap:6px; margin-bottom:3px;">' +
+      '<span style="color:var(--text-3); font-weight:500; min-width:70px;">' + label + '</span>' +
+      '<span style="' + valueStyle + ' word-break:break-all;">' + displayValue + '</span>' +
+    '</div>';
+  }
+
+  /**
+   * Displays the structural validation failure modal and waits for dismissal.
+   */
+  function showStructuralErrorModal(analysis) {
+    return new Promise(function (resolve) {
+      var modal = document.getElementById('importStructuralErrorModal');
+      var missingList = document.getElementById('structural_missingFields');
+      var unmappedList = document.getElementById('structural_unmappedCols');
+      var btnDismiss = document.getElementById('btnDismissStructuralError');
+
+      if (!modal || !btnDismiss) {
+        resolve();
+        return;
+      }
+
+      // Populate missing required fields
+      if (missingList) {
+        var missing = analysis.missingRequired || [];
+        missingList.innerHTML = missing.map(function (m) {
+          return `<li>${m.field}</li>`;
+        }).join('');
+      }
+
+      // Populate unmapped columns
+      if (unmappedList) {
+        var unmapped = analysis.unmappedColumns || [];
+        unmappedList.innerHTML = unmapped.map(function (col) {
+          return `<li>${col.header}</li>`;
+        }).join('');
+      }
+
+      modal.style.display = 'flex';
+      modal.classList.add('open');
+
+      var onDismiss = function () {
+        btnDismiss.removeEventListener('click', onDismiss);
+        modal.style.display = 'none';
+        modal.classList.remove('open');
+        resolve();
+      };
+
+      btnDismiss.addEventListener('click', onDismiss);
+    });
   }
 
   /**
@@ -166,6 +314,10 @@ var ImportCenterController = (function () {
         if (modal) {
           modal.style.display = 'none';
           modal.classList.remove('open');
+        }
+        if (analysis.isStructuralError) {
+          await showStructuralErrorModal(analysis);
+          return null; // Return null representing aborted/cancelled import due to structural failure
         }
         return analysis; // Return failed result to app.js
       }

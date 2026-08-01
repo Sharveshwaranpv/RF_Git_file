@@ -235,6 +235,24 @@ const PurchaseService = (function () {
   }
 
   /**
+   * Get a purchase by its purchase number (e.g. 'PO-2026-0002').
+   * Falls back to matching the purchase ID.
+   *
+   * @param {string} purchaseNumber — Purchase number
+   * @returns {Object|null} Purchase record or null
+   */
+  function getPurchaseByNumber(purchaseNumber) {
+    if (!purchaseNumber) return null;
+
+    var results = DBAdapter.query(COLLECTION, {
+      where: [['purchaseNumber', '==', purchaseNumber]]
+    });
+
+    if (results.length > 0) return results[0];
+    return getPurchase(purchaseNumber);
+  }
+
+  /**
    * Get all purchases.
    *
    * @returns {Array<Object>} All purchase records
@@ -336,6 +354,7 @@ const PurchaseService = (function () {
   return {
     createPurchase: createPurchase,
     getPurchase: getPurchase,
+    getPurchaseByNumber: getPurchaseByNumber,
     updatePurchase: updatePurchase,
     deletePurchase: deletePurchase,
     purchaseExists: purchaseExists,

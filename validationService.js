@@ -320,6 +320,7 @@ const ValidationService = (function() {
     custom,
 
     // Core
+    merge,
     validate,
     validateAll,
 

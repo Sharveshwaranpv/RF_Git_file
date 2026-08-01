@@ -19,18 +19,6 @@ var RequiredColumnValidator = (function () {
   'use strict';
 
   /**
-   * Centralized list of required StorePilot Product fields.
-   *
-   * To make a field required: add its name to this array.
-   * To make a field optional: remove its name from this array.
-   *
-   * Validation logic does NOT need to change when this list is updated.
-   */
-  var REQUIRED_FIELDS = [
-    'Product Name'
-  ];
-
-  /**
    * Validate that all required fields are present in the column mapping.
    *
    * @param {Object} mapping - ColumnMapper result's `mapping` object.
@@ -44,9 +32,10 @@ var RequiredColumnValidator = (function () {
    */
   function validateRequiredColumns(mapping) {
     var missing = [];
+    var fields = getRequiredFields();
 
-    for (var i = 0; i < REQUIRED_FIELDS.length; i++) {
-      var field = REQUIRED_FIELDS[i];
+    for (var i = 0; i < fields.length; i++) {
+      var field = fields[i];
       if (!mapping || !mapping[field]) {
         missing.push({ field: field, required: true });
       }
@@ -56,7 +45,7 @@ var RequiredColumnValidator = (function () {
 
     var summary;
     if (passed) {
-      summary = 'Validation passed. All ' + REQUIRED_FIELDS.length + ' required fields are mapped.';
+      summary = 'Validation passed. All ' + fields.length + ' required fields are mapped.';
     } else {
       summary = 'Validation failed. ' + missing.length + ' required field' +
                 (missing.length === 1 ? '' : 's') + ' missing.';
@@ -69,17 +58,29 @@ var RequiredColumnValidator = (function () {
     };
   }
 
-  /**
-   * Get the current list of required fields (read-only copy).
-   * Useful for future UI or reporting.
-   */
   function getRequiredFields() {
-    return REQUIRED_FIELDS.slice();
+    var requiredKeys = [];
+    if (typeof MissingDataClassifier !== 'undefined') {
+      if (typeof MissingDataClassifier.getRules === 'function') {
+        requiredKeys = MissingDataClassifier.getRules().requiredFields || [];
+      } else if (MissingDataClassifier._CLASSIFICATION_RULES) {
+        requiredKeys = MissingDataClassifier._CLASSIFICATION_RULES.requiredFields || [];
+      }
+    }
+    return requiredKeys.map(function (fieldKey) {
+      if (typeof ProductSchemaEngine !== 'undefined') {
+        var def = ProductSchemaEngine.getFieldDefinition(fieldKey);
+        if (def && def.displayName) {
+          return def.displayName;
+        }
+      }
+      return fieldKey;
+    });
   }
 
   return {
     validateRequiredColumns: validateRequiredColumns,
     getRequiredFields: getRequiredFields,
-    _REQUIRED_FIELDS: REQUIRED_FIELDS
+    get _REQUIRED_FIELDS() { return getRequiredFields(); }
   };
 })();

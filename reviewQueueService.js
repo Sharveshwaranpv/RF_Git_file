@@ -480,12 +480,44 @@ var ReviewQueueService = (function () {
     // 1. Duplicates
     if (analysis.duplicateResult && analysis.duplicateResult.groups) {
       analysis.duplicateResult.groups.forEach(function(group) {
+        var records = group.records || [];
+        var firstProduct = (records[0] && records[0].product) || {};
+        var duplicateRows = records.slice(1).map(function(r) {
+          var p = r.product || {};
+          return {
+            rowNum: r.rowNum,
+            productName: p.productName || '',
+            sku: p.sku || '',
+            category: p.category || '',
+            brand: p.brand || '',
+            barcode: p.barcode || ''
+          };
+        });
+
+        // Determine which fields matched across duplicates
+        var matchedFields = ['productName'];
+        if (firstProduct.sku && duplicateRows.length > 0 && duplicateRows.some(function(d) { return d.sku === firstProduct.sku; })) {
+          matchedFields.push('sku');
+        }
+        if (firstProduct.barcode && duplicateRows.length > 0 && duplicateRows.some(function(d) { return d.barcode === firstProduct.barcode; })) {
+          matchedFields.push('barcode');
+        }
+
         items.push({
           reviewType: REVIEW_TYPES.DUPLICATE,
           productName: group.productName,
           importedValue: group.productName,
           issue: 'Duplicate Product (Row ' + group.rowNumbers.join(', ') + ')',
-          suggestion: 'Resolve duplicates in the sheet before import'
+          suggestion: 'Resolve duplicates in the sheet before import',
+          // Enriched fields for comparison display
+          sku: firstProduct.sku || '',
+          category: firstProduct.category || '',
+          brand: firstProduct.brand || '',
+          barcode: firstProduct.barcode || '',
+          rowNumbers: group.rowNumbers,
+          occurrences: group.occurrences,
+          matchedFields: matchedFields,
+          duplicateRows: duplicateRows
         });
       });
     }

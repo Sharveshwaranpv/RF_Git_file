@@ -1,4 +1,13 @@
 {
+  "name": "storepilot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "StorePilot — offline-first retail management. Verification: npm run verify",
+  "scripts": {
+    "verify": "node scripts/run-verify.js",
+    "verify:structure": "node scripts/verify-structure.js",
+    "verify:e2e": "node scripts/verify-e2e.js"
+  },
   "dependencies": {
     "firebase-admin": "^14.1.0"
   }

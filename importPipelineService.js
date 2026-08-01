@@ -71,18 +71,26 @@ var ImportPipelineService = (function () {
     }
     onProgress('readWorksheet', 'completed');
 
+    // 0. Authorization (one-time check before any processing)
+    if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
+      onProgress('readWorksheet', 'failed');
+      return {
+        success: false,
+        reviewRequired: false,
+        importedProducts: 0,
+        incompleteProducts: 0,
+        reviewQueue: null,
+        importBatch: null,
+        warnings: [],
+        errors: [{ message: 'You do not have permission to import products.' }]
+      };
+    }
+
     // 2. Detecting header row
     onProgress('detectHeader', 'running');
     await yieldToUI();
     var detectedHeader = HeaderDetector.detectHeaderRow(worksheet);
     var headerRowIndex = detectedHeader ? detectedHeader.rowIndex : -1;
-
-    console.log('==========================');
-    console.log('HeaderDetector result:');
-    console.log('==========================');
-    console.log('detectedHeader:', JSON.stringify(detectedHeader));
-    console.log('headerRowIndex:', headerRowIndex);
-    console.log('confidence:', detectedHeader ? detectedHeader.confidence : 'N/A');
 
     if (headerRowIndex < 0) {
       onProgress('detectHeader', 'failed');
@@ -101,15 +109,6 @@ var ImportPipelineService = (function () {
 
     var headers = ImportHeaderService.extractHeaders(worksheet, headerRowIndex);
     var headerRow = headers.map(function (h) { return h.rawName; });
-
-    console.log('==========================');
-    console.log('extractHeaders result:');
-    console.log('==========================');
-    console.log('headerRow:', JSON.stringify(headerRow));
-    console.log('headerRow.length:', headerRow.length);
-    console.log('Contains "Product Name":', headerRow.indexOf('Product Name') !== -1);
-    console.log('headerRowIndex used:', headerRowIndex);
-    console.log('==========================');
 
     // 3. Mapping columns
     onProgress('mapColumns', 'running');
@@ -132,7 +131,10 @@ var ImportPipelineService = (function () {
         reviewQueue: null,
         importBatch: null,
         warnings: [],
-        errors: [{ message: reqColResult.summary }]
+        errors: [{ message: reqColResult.summary }],
+        isStructuralError: true,
+        missingRequired: reqColResult.missingRequired,
+        unmappedColumns: mapperResult.unmapped
       };
     }
     onProgress('validateRequired', 'completed');

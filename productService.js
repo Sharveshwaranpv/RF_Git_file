@@ -448,7 +448,7 @@ const ProductService = (function () {
         updatedAt: doc.updatedAt || new Date(),
 
         // Backward-compat fields (from migration, required by app)
-        _rawId: doc._rawId || (typeof doc.id === 'string' ? parseInt(doc.id.replace('prod_', ''), 10) : doc._rawId),
+        _rawId: _legacyNumericId(doc),
         _cat: doc._cat || doc.categoryId || '',
         _subCat: doc._subCat || doc.subCategoryId || '',
         _rack: doc._rack || doc.rack || '',
@@ -475,10 +475,60 @@ const ProductService = (function () {
     }
   }
 
+  // ── PRODUCT ID RESOLUTION ─────────────────────────────────
+  // Single source of truth for resolving any product reference to the
+  // canonical cache key (product.id). Accepts:
+  //   - canonical schema ids          ('prod_1')
+  //   - legacy numeric ids            (1, '1')   -> 'prod_1'
+  //   - prod_-prefixed ids            ('prod_5') -> 'prod_5'
+  //   - bare Firestore document ids   ('xyz123') -> 'xyz123'
+  //   - legacy _rawId                 (_rawId: 7) -> whichever key owns it
+  function _resolveProductId(id) {
+    if (id === null || id === undefined) return null;
+    _ensureCache();
+
+    if (typeof id === 'string' && _productCache.has(id)) return id;
+
+    const str = String(id);
+    if (_productCache.has(str)) return str;
+
+    if (str.indexOf('prod_') === 0) {
+      const stripped = str.substring(5);
+      if (_productCache.has(stripped)) return stripped;
+    }
+
+    const prefixed = 'prod_' + str;
+    if (_productCache.has(prefixed)) return prefixed;
+
+    // Legacy _rawId fallback (e.g. Firestore docs whose document id is
+    // a hash but whose _rawId still holds the original numeric legacy id).
+    const rawCandidates = str.indexOf('prod_') === 0 ? [str, str.substring(5)] : [str];
+    for (const key of _productCache.keys()) {
+      const product = _productCache.get(key);
+      if (product && product._rawId !== undefined && product._rawId !== null &&
+          (String(product._rawId) === rawCandidates[0] || String(product._rawId) === rawCandidates[1])) {
+        return key;
+      }
+    }
+
+    return null;
+  }
+
+  // Best legacy numeric id for a product: _rawId when present, otherwise the
+  // numeric suffix of a prod_-prefixed id, otherwise the id as-is.
+  function _legacyNumericId(p) {
+    if (p && p._rawId !== undefined && p._rawId !== null && p._rawId !== '') return p._rawId;
+    if (typeof p.id === 'string' && p.id.indexOf('prod_') === 0) {
+      const n = parseInt(p.id.substring(5), 10);
+      if (!isNaN(n)) return n;
+    }
+    return p.id;
+  }
+
   function saveProductsToDB() {
     const list = Array.from(_productCache.values());
     const rawList = list.map(p => {
-      const numId = typeof p.id === 'string' && p.id.startsWith('prod_') ? parseInt(p.id.substring(5), 10) : p.id;
+      const numId = _legacyNumericId(p);
       return {
         id: numId,
         name: p.name,
@@ -519,9 +569,8 @@ const ProductService = (function () {
   // ── PUBLIC API: Products ──────────────────────────────────
 
   function getProduct(id) {
-    _ensureCache();
-    const lookupId = String(id).startsWith('prod_') ? id : 'prod_' + id;
-    return _productCache.get(lookupId) || null;
+    const canonicalId = _resolveProductId(id);
+    return canonicalId ? _productCache.get(canonicalId) : null;
   }
 
   function getAllProducts(includeDeleted = false) {
@@ -759,7 +808,7 @@ const ProductService = (function () {
     if (!p.rack) return null;
     const rackLetter = p.rack.split('-')[0];
     if (!p.row) return rackLetter;
-    const colStr = (p.col || '').toLowerCase();
+    const colStr = String(p.col == null ? '' : p.col).toLowerCase();
     return `${rackLetter}-(${p.row},${colStr})`;
   }
 
@@ -772,7 +821,7 @@ const ProductService = (function () {
     if (!p.row) {
       return { rack: rackLetter, detail: 'Special zone — check floor area' };
     }
-    const colStr = (p.col || '').toLowerCase();
+    const colStr = String(p.col == null ? '' : p.col).toLowerCase();
     return { rack: 'Rack — ' + rackLetter, detail: 'Row ' + p.row + ', Column ' + colStr };
   }
 
@@ -1019,7 +1068,8 @@ const ProductService = (function () {
 
   function updateProduct(productId, productData) {
     _ensureCache();
-    const product = getProduct(productId);
+    const canonicalId = _resolveProductId(productId);
+    const product = canonicalId ? _productCache.get(canonicalId) : null;
     if (!product) return null;
 
     // ── Authorization ──
@@ -1063,7 +1113,7 @@ const ProductService = (function () {
       }
     }
 
-    const numId = typeof product.id === 'string' && product.id.startsWith('prod_') ? parseInt(product.id.substring(5), 10) : product.id;
+    const numId = _legacyNumericId(product);
 
     const slug = _slugify(productData.name !== undefined ? productData.name : product.name) + '_' + numId;
     const categoryId = _slugify(productData.cat || product._cat || 'Hardware');
@@ -1118,11 +1168,11 @@ const ProductService = (function () {
       updatedAt: new Date()
     };
 
-    _productCache.set(productId, updated);
+    _productCache.set(canonicalId, updated);
     saveProductsToDB();
 
     if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
-      DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, productId, updated);
+      DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, canonicalId, updated);
     }
 
     // ── Audit Logging ──
@@ -1141,7 +1191,7 @@ const ProductService = (function () {
       AuditService.log(
         Schema.AUDIT_ACTIONS.PRODUCT_UPDATED,
         'product',
-        productId,
+        canonicalId,
         beforeSnapshot,
         afterSnapshot,
         { productName: updated.name },
@@ -1154,7 +1204,8 @@ const ProductService = (function () {
 
   function deleteProduct(productId) {
     _ensureCache();
-    const product = getProduct(productId);
+    const canonicalId = _resolveProductId(productId);
+    const product = canonicalId ? _productCache.get(canonicalId) : null;
     if (!product) return false;
 
     // ── Authorization ──
@@ -1170,7 +1221,7 @@ const ProductService = (function () {
     saveProductsToDB();
 
     if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
-      DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, productId, product);
+      DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, canonicalId, product);
     }
 
     // ── Audit Logging ──
@@ -1179,10 +1230,10 @@ const ProductService = (function () {
       AuditService.log(
         Schema.AUDIT_ACTIONS.PRODUCT_DELETED,
         'product',
-        productId,
+        canonicalId,
         { name: product.name, category: product._cat, sellingPrice: product.sellingPrice },
         null,
-        { productName: product.name, referencedInOrders: _isProductReferencedInCompletedOrders(productId) },
+        { productName: product.name, referencedInOrders: _isProductReferencedInCompletedOrders(canonicalId) },
         user ? user.uid : null
       );
     }
@@ -1192,7 +1243,8 @@ const ProductService = (function () {
 
   function restoreProduct(productId) {
     _ensureCache();
-    const product = _productCache.get(productId);
+    const canonicalId = _resolveProductId(productId);
+    const product = canonicalId ? _productCache.get(canonicalId) : null;
     if (!product || !product.isDeleted) return null;
 
     // ── Authorization ──
@@ -1208,7 +1260,7 @@ const ProductService = (function () {
     saveProductsToDB();
 
     if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
-      DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, productId, product);
+      DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, canonicalId, product);
     }
 
     // ── Audit Logging ──
@@ -1217,7 +1269,7 @@ const ProductService = (function () {
       AuditService.log(
         Schema.AUDIT_ACTIONS.PRODUCT_RESTORED,
         'product',
-        productId,
+        canonicalId,
         { isDeleted: true, isActive: false },
         { name: product.name, category: product._cat, sellingPrice: product.sellingPrice },
         { productName: product.name },
@@ -1244,7 +1296,7 @@ const ProductService = (function () {
   function toLegacyProduct(schemaProduct) {
     if (!schemaProduct) return null;
     return {
-      id: schemaProduct._rawId,
+      id: Number.isInteger(schemaProduct._rawId) ? schemaProduct._rawId : schemaProduct.id,
       name: schemaProduct._displayName,
       cat: schemaProduct._cat,
       rack: schemaProduct._rack,

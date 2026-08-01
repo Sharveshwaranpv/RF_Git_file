@@ -596,7 +596,7 @@ const OrderManager = (function () {
     const activeGrade = grade || null;
     const activeVariant = variant || null;
     return order.items.find(i =>
-      i.productId === productId &&
+      String(i.productId) === String(productId) &&
       i.unit === unitId &&
       i.grade === activeGrade &&
       JSON.stringify(i.variant) === JSON.stringify(activeVariant)
