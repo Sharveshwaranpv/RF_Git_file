@@ -7,7 +7,6 @@
 const SanitizationService = (function () {
   'use strict';
 
-  // ── PRIMITIVE SANITIZERS ──────────────────────────────────
 
   function trim(value) {
     if (typeof value !== 'string') return value;
@@ -115,7 +114,6 @@ const SanitizationService = (function () {
     return n === null ? 0 : Math.max(0, n);
   }
 
-  // ── PIPELINE ──────────────────────────────────────────────
 
   function sanitize(value, sanitizers) {
     var result = value;
@@ -155,7 +153,6 @@ const SanitizationService = (function () {
     return result;
   }
 
-  // ── DOMAIN SANITIZERS ─────────────────────────────────────
 
   var _textPipeline = [forceString, normalizeUnicode, removeControlChars, collapseSpaces, trim];
   var _htmlPipeline = [forceString, normalizeUnicode, removeScriptContent, removeHtml, removeControlChars, collapseSpaces, trim];
@@ -219,7 +216,6 @@ const SanitizationService = (function () {
     return sanitize(value, _textPipeline);
   }
 
-  // ── PUBLIC API ────────────────────────────────────────────
 
   return {
     // Primitive sanitizers

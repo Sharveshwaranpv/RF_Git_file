@@ -22,14 +22,12 @@
 var SimilarProductReviewService = (function () {
   'use strict';
 
-  // ── Resolution Action Constants ────────────────────────
   var RESOLUTION_ACTIONS = {
     CONFIRM_SAME_PRODUCT: 'CONFIRM_SAME_PRODUCT',
     KEEP_SEPARATE: 'KEEP_SEPARATE',
     IGNORE_SUGGESTION: 'IGNORE_SUGGESTION'
   };
 
-  // ── Resolution Status Constants ────────────────────────
   var RESOLUTION_STATUS = {
     PENDING: 'Pending',
     COMPLETED: 'Completed',
@@ -52,7 +50,6 @@ var SimilarProductReviewService = (function () {
     return String(val);
   }
 
-  // ── Review Queue Integration ───────────────────────────
 
   /**
    * Get a review item by ID from the ReviewQueueService.
@@ -70,7 +67,6 @@ var SimilarProductReviewService = (function () {
     return ReviewQueueService.updateReviewStatus(reviewItemId, status, opts);
   }
 
-  // ── Duplicate Resolution Service Integration ───────────
 
   /**
    * Delegate to DuplicateResolutionService for merge operations.
@@ -93,7 +89,6 @@ var SimilarProductReviewService = (function () {
     return DuplicateResolutionService.resolveDuplicateGroup(duplicateOpts);
   }
 
-  // ── Resolution Actions ─────────────────────────────────
 
   /**
    * Confirm that the suggested products represent the same product.
@@ -256,7 +251,6 @@ var SimilarProductReviewService = (function () {
     });
   }
 
-  // ── Resolution Result Builder ──────────────────────────
 
   /**
    * Build a structured resolution result.
@@ -272,7 +266,6 @@ var SimilarProductReviewService = (function () {
     };
   }
 
-  // ── Main Resolution API ────────────────────────────────
 
   /**
    * Resolve a Similar Product review with the specified action.

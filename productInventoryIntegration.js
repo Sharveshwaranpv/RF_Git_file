@@ -19,7 +19,6 @@
 var ProductInventoryIntegration = (function () {
   'use strict';
 
-  // ── Default Inventory Values ───────────────────────────
   var DEFAULT_INVENTORY = {
     currentStock: 0,
     reservedStock: 0,
@@ -33,7 +32,6 @@ var ProductInventoryIntegration = (function () {
     lastMovementAt: null
   };
 
-  // ── Integration State ──────────────────────────────────
   var _initialized = false;
   var _hooks = {
     afterCreate: null,
@@ -41,7 +39,6 @@ var ProductInventoryIntegration = (function () {
     afterRestore: null
   };
 
-  // ── Service Access ─────────────────────────────────────
 
   /**
    * Get InventoryService instance.
@@ -57,7 +54,6 @@ var ProductInventoryIntegration = (function () {
     return typeof ProductService !== 'undefined' ? ProductService : null;
   }
 
-  // ── Inventory Operations ───────────────────────────────
 
   /**
    * Create an Inventory record for a Product.
@@ -142,7 +138,6 @@ var ProductInventoryIntegration = (function () {
     });
   }
 
-  // ── Hook Registration ──────────────────────────────────
 
   /**
    * Register hooks for Product lifecycle events.
@@ -201,7 +196,6 @@ var ProductInventoryIntegration = (function () {
     _hooks.afterRestore = productService.restoreProduct;
   }
 
-  // ── Initialization ─────────────────────────────────────
 
   /**
    * Initialize the Product-Inventory integration.
@@ -234,7 +228,6 @@ var ProductInventoryIntegration = (function () {
     return _initialized;
   }
 
-  // ── Public API ────────────────────────────────────────
 
   /**
    * Manually create inventory for an existing product.

@@ -14,6 +14,12 @@
 //                         Chrome walk of the core order flow.
 //                         Skipped (warning) when Chrome or the
 //                         global WebSocket API is unavailable.
+//    Stage 4  Quick Edit  scripts/verify-quick-edit.js — inventory
+//                         Quick Edit overlay acceptance (selection,
+//                         editing, clipboard paste, undo/redo,
+//                         validation, save-only-changed round trip
+//                         against real Firestore, then exact seed
+//                         restore). Skipped under the same guard.
 //
 //  Exit: 0 all green, 1 any failure.
 // ============================================================
@@ -73,10 +79,22 @@ function e2eCheck() {
   }
 }
 
+function quickEditCheck() {
+  const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-quick-edit.js')], { stdio: 'inherit' });
+  if (res.status === 2) {
+    record('quick-edit', true, 'SKIPPED (no Chrome / no global WebSocket on this Node)');
+  } else if (res.status === 0) {
+    record('quick-edit', true, 'Quick Edit acceptance walk passed');
+  } else {
+    record('quick-edit', false, 'Quick Edit acceptance walk FAILED (exit ' + res.status + ')');
+  }
+}
+
 console.log('StorePilot verification suite\n' + '='.repeat(36));
 syntaxCheck();
 structureCheck();
 e2eCheck();
+quickEditCheck();
 
 const failed = results.filter(r => !r.ok);
 console.log('\n' + '='.repeat(36));

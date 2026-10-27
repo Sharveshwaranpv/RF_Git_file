@@ -16,13 +16,11 @@
 const PurchaseNumberService = (function () {
   'use strict';
 
-  // ── Constants ─────────────────────────────────────────
 
   var PREFIX = 'PUR';
   var SEPARATOR = '-';
   var NUMBER_LENGTH = 6;
 
-  // ── Service Access ─────────────────────────────────────
 
   function _getPurchaseService() {
     return typeof PurchaseService !== 'undefined' ? PurchaseService : null;
@@ -32,7 +30,6 @@ const PurchaseNumberService = (function () {
     return typeof ErrorLogger !== 'undefined' ? ErrorLogger : null;
   }
 
-  // ── Helpers ───────────────────────────────────────────
 
   /**
    * Get the current year.
@@ -90,7 +87,6 @@ const PurchaseNumberService = (function () {
     return { year: year, sequence: sequence };
   }
 
-  // ── Uniqueness Check ──────────────────────────────────
 
   /**
    * Check if a purchase number already exists.
@@ -138,7 +134,6 @@ const PurchaseNumberService = (function () {
     return highest;
   }
 
-  // ── PUBLIC APIs ────────────────────────────────────────
 
   /**
    * Generate a unique purchase number.
@@ -205,7 +200,6 @@ const PurchaseNumberService = (function () {
     };
   }
 
-  // ── Public API ────────────────────────────────────────
 
   return {
     generatePurchaseNumber: generatePurchaseNumber,

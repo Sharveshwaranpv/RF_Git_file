@@ -1,6 +1,3 @@
-// ============================================================
-//  IMPORTMATCHINGSERVICE.JS  —  Header Matching Engine Service
-// ============================================================
 
 const ImportMatchingService = (function() {
   

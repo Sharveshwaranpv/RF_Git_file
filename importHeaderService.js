@@ -1,6 +1,3 @@
-// ============================================================
-//  IMPORTHEADERSERVICE.JS  —  Workbook Header Detection Service
-// ============================================================
 
 const ImportHeaderService = (function() {
   

@@ -22,14 +22,12 @@
 var ExistingProductConflictResolutionService = (function () {
   'use strict';
 
-  // ── Resolution Action Constants ────────────────────────
   var RESOLUTION_ACTIONS = {
     MERGE_WITH_EXISTING: 'MERGE_WITH_EXISTING',
     IMPORT_AS_NEW: 'IMPORT_AS_NEW',
     IGNORE_IMPORTED: 'IGNORE_IMPORTED'
   };
 
-  // ── Resolution Status Constants ────────────────────────
   var RESOLUTION_STATUS = {
     PENDING: 'Pending',
     COMPLETED: 'Completed',
@@ -52,7 +50,6 @@ var ExistingProductConflictResolutionService = (function () {
     return String(val);
   }
 
-  // ── Review Queue Integration ───────────────────────────
 
   /**
    * Get a review item by ID from the ReviewQueueService.
@@ -70,7 +67,6 @@ var ExistingProductConflictResolutionService = (function () {
     return ReviewQueueService.updateReviewStatus(reviewItemId, status, opts);
   }
 
-  // ── Database Commit Engine Integration ──────────────────
 
   /**
    * Commit an imported product through the Database Commit Engine.
@@ -107,7 +103,6 @@ var ExistingProductConflictResolutionService = (function () {
     };
   }
 
-  // ── Product Service Integration ────────────────────────
 
   /**
    * Get an existing product by ID from ProductService.
@@ -129,7 +124,6 @@ var ExistingProductConflictResolutionService = (function () {
     return ProductService.updateProduct(productId, updates);
   }
 
-  // ── Merge Logic ────────────────────────────────────────
 
   /**
    * Merge imported product data into existing product.
@@ -186,7 +180,6 @@ var ExistingProductConflictResolutionService = (function () {
     return updates;
   }
 
-  // ── Resolution Actions ─────────────────────────────────
 
   /**
    * Merge the imported product into the existing Product.
@@ -381,7 +374,6 @@ var ExistingProductConflictResolutionService = (function () {
     });
   }
 
-  // ── Resolution Result Builder ──────────────────────────
 
   /**
    * Build a structured resolution result.
@@ -400,7 +392,6 @@ var ExistingProductConflictResolutionService = (function () {
     };
   }
 
-  // ── Main Resolution API ────────────────────────────────
 
   /**
    * Resolve an existing product conflict with the specified action.

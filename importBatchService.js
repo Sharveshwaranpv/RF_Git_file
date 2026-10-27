@@ -9,7 +9,6 @@ const ImportBatchService = (function () {
 
   const STORAGE_KEY = 'rackfinder_import_batches';
 
-  // ── Import Status Constants ─────────────────────────────
   const IMPORT_STATUS = {
     RUNNING:              'Running',
     COMPLETED:            'Completed',
@@ -17,17 +16,14 @@ const ImportBatchService = (function () {
     FAILED:               'Failed'
   };
 
-  // ── Import Mode Constants ───────────────────────────────
   const IMPORT_MODE = {
     STANDARD_IMPORT:      'Standard Import',
     INITIAL_STORE_SETUP:  'Initial Store Setup'
   };
 
-  // ── Internal State ──────────────────────────────────────
   let _batches = [];
   let _nextId = 1;
 
-  // ── Persistence ─────────────────────────────────────────
   function _load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -59,7 +55,6 @@ const ImportBatchService = (function () {
     return 'imp_batch_' + _nextId++;
   }
 
-  // ── Import Batch Factory ────────────────────────────────
   function _createBatchRecord(opts) {
     const now = new Date();
     return {
@@ -100,7 +95,6 @@ const ImportBatchService = (function () {
     };
   }
 
-  // ── Public API ──────────────────────────────────────────
 
   /**
    * Initialize the service — load existing batches from storage.

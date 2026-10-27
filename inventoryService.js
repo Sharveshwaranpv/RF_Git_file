@@ -19,7 +19,6 @@
 const InventoryService = (function () {
   const COLLECTION = 'inventory';
 
-  // ── CREATE ─────────────────────────────────────────────
 
   /**
    * Create a new Inventory record.
@@ -61,7 +60,6 @@ const InventoryService = (function () {
     return DBAdapter.write(COLLECTION, newInv.id, newInv);
   }
 
-  // ── GET ────────────────────────────────────────────────
 
   /**
    * Get inventory by product ID and optional variant ID.
@@ -125,7 +123,6 @@ const InventoryService = (function () {
     return DBAdapter.write(COLLECTION, inv.id, updated);
   }
 
-  // ── DELETE ─────────────────────────────────────────────
 
   /**
    * Delete an Inventory record.
@@ -143,7 +140,6 @@ const InventoryService = (function () {
     return true;
   }
 
-  // ── EXISTS ─────────────────────────────────────────────
 
   /**
    * Check if an Inventory record exists for a product.
@@ -156,7 +152,6 @@ const InventoryService = (function () {
     return getInventory(productId, variantId) !== null;
   }
 
-  // ── PUBLIC API ────────────────────────────────────────
   return {
     // CRUD APIs
     createInventory,

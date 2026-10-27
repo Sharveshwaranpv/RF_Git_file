@@ -37,7 +37,6 @@
 var InventoryReservationService = (function () {
   'use strict';
 
-  // ── Service Access ─────────────────────────────────────
 
   /**
    * Get InventoryService instance.
@@ -53,7 +52,6 @@ var InventoryReservationService = (function () {
     return typeof InventoryStatusService !== 'undefined' ? InventoryStatusService : null;
   }
 
-  // ── Validation Helpers ─────────────────────────────────
 
   /**
    * Validate that a quantity is a valid positive number.
@@ -118,7 +116,6 @@ var InventoryReservationService = (function () {
     }
   }
 
-  // ── Core Reservation APIs ──────────────────────────────
 
   /**
    * Reserve stock for a product.
@@ -403,7 +400,6 @@ var InventoryReservationService = (function () {
     };
   }
 
-  // ── Query APIs ─────────────────────────────────────────
 
   /**
    * Get reserved stock for a product.
@@ -441,7 +437,6 @@ var InventoryReservationService = (function () {
     return Math.max(0, currentStock - reservedStock);
   }
 
-  // ── Public API ────────────────────────────────────────
 
   return {
     // Reservation Operations

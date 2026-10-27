@@ -26,11 +26,21 @@
  *   ├── settings/{settingId}
  *   ├── store_codes/{code}
  *   ├── invitations/{token}
- *   └── users/{uid}         (identity-only, global — ADR-002)
+ *   ├── users/{uid}         (identity-only, global — ADR-002)
+ *   ├── email_verifications/{token}  (verification state, global — Phase 10)
+ *   ├── phone_verifications/{phone}  (verification state, global — Phase 11)
+ *   └── account_recoveries/{token}   (recovery state, global — Phase 12)
+ *
+ * IMPLEMENTED LAYOUT (Authentication & Identity, Phase 17/21): the
+ * identity collections are FLAT top-level collections, NOT nested:
+ *   stores/{storeId} · store_codes/{code} · memberships/{storeId__uid}
+ *   invitations/{token} · email_verifications/{token}
+ *   phone_verifications/{phone} · account_recoveries/{token} · users/{uid}
+ * The nested tree above remains the target for the remaining ERP
+ * domains. Only the identity domain is migrated to Firestore.
  */
 
 const Schema = (function () {
-  // ── Shared Primitives ─────────────────────────────────────
 
   const Timestamp = () => new Date();
 
@@ -49,7 +59,6 @@ const Schema = (function () {
   };
 
   const UNITS = {
-    // ── Count ──
     piece:   { id: 'piece',   label: 'Piece',    type: MEASUREMENT_TYPES.COUNT,  symbol: 'pc'   },
     box:     { id: 'box',     label: 'Box',      type: MEASUREMENT_TYPES.COUNT,  symbol: 'box'  },
     packet:  { id: 'packet',  label: 'Packet',   type: MEASUREMENT_TYPES.COUNT,  symbol: 'pkt'  },
@@ -64,22 +73,18 @@ const Schema = (function () {
     set:     { id: 'set',     label: 'Set',      type: MEASUREMENT_TYPES.COUNT,  symbol: 'set'  },
     pair:    { id: 'pair',    label: 'Pair',     type: MEASUREMENT_TYPES.COUNT,  symbol: 'pr'   },
 
-    // ── Length ──
     mm:     { id: 'mm',     label: 'mm',     type: MEASUREMENT_TYPES.LENGTH, symbol: 'mm'   },
     cm:     { id: 'cm',     label: 'cm',     type: MEASUREMENT_TYPES.LENGTH, symbol: 'cm'   },
     inch:   { id: 'inch',   label: 'Inch',   type: MEASUREMENT_TYPES.LENGTH, symbol: 'in'   },
     feet:   { id: 'feet',   label: 'Feet',   type: MEASUREMENT_TYPES.LENGTH, symbol: 'ft'   },
     meter:  { id: 'meter',  label: 'Meter',  type: MEASUREMENT_TYPES.LENGTH, symbol: 'm'    },
 
-    // ── Weight ──
     gram:     { id: 'gram',     label: 'Gram',     type: MEASUREMENT_TYPES.WEIGHT, symbol: 'g'    },
     kilogram: { id: 'kilogram', label: 'Kilogram', type: MEASUREMENT_TYPES.WEIGHT, symbol: 'kg'   },
 
-    // ── Volume ──
     ml:    { id: 'ml',    label: 'ml',    type: MEASUREMENT_TYPES.VOLUME, symbol: 'ml'   },
     liter: { id: 'liter', label: 'Litre', type: MEASUREMENT_TYPES.VOLUME, symbol: 'L'    },
 
-    // ── Area ──
     sqft: { id: 'sqft', label: 'sq.ft', type: MEASUREMENT_TYPES.AREA, symbol: 'sq.ft' },
     sqm:  { id: 'sqm',  label: 'sq.m',  type: MEASUREMENT_TYPES.AREA, symbol: 'sq.m'  },
   };
@@ -113,7 +118,6 @@ const Schema = (function () {
     sqm:     { minQty: 1,    step: 1,    precision: 2 },
   };
 
-  // ── Category ──────────────────────────────────────────────
 
   function Category({ id, name, slug, displayOrder = 0, icon = null, parentId = null, keywords = [], createdAt, updatedAt }) {
     return {
@@ -123,7 +127,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Brand ─────────────────────────────────────────────────
 
   function Brand({ id, name, slug, country = null, website = null, contactEmail = null, contactPhone = null, createdAt, updatedAt }) {
     return {
@@ -133,7 +136,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Product ───────────────────────────────────────────────
   // Identity + Selling Unit Engine.
   // Each product defines which units from the central UNITS
   // registry it can be sold in, with per-unit pricing config.
@@ -182,7 +184,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Product Variant ───────────────────────────────────────
 
   function ProductVariant({ id, productId, attributes = {}, sku = null, barcode = null, sellingPrice = 0, costPrice = null, isActive = true, createdAt, updatedAt }) {
     return {
@@ -198,7 +199,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Selling Unit ──────────────────────────────────────────
 
   function SellingUnit({ id, productId, unit, label, factor = 1, isDefault = false, isActive = true, createdAt }) {
     return {
@@ -207,7 +207,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Location ──────────────────────────────────────────────
 
   function Location({ id, name, type = 'rack', zone = null, metadata = {}, isActive = true, createdAt }) {
     return {
@@ -216,7 +215,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Product Location (Junction) ─────────────────────────
 
   function ProductLocation({ id, productId, variantId = null, locationId, position = {}, isPrimary = false, notes = '', createdAt }) {
     return {
@@ -228,7 +226,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Inventory ───────────────────────────────────────────
   // Inventory owns stock. Products never own stock.
   // One Inventory record per product (+ optional variant + location).
   // averageCost is derived from batches — weighted average of remaining stock.
@@ -260,7 +257,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Inventory Batch ────────────────────────────────────
   // Each batch remembers its purchase cost.
   // One product can have many batches at different costs.
   // This enables FIFO, Average Cost, or Manual Cost without redesign.
@@ -287,7 +283,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Purchase ───────────────────────────────────────────
   // Architecture: Supplier → Purchase → PurchaseItem → InventoryBatch → Product
   // Represents one purchase transaction from one supplier.
   // Purchase Items are separate records (not embedded).
@@ -316,7 +311,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Purchase Item ─────────────────────────────────────
   // Each Purchase Item represents one product line within a Purchase.
   // Purchase Items are stored independently and linked to parent Purchase.
   // Architecture: Purchase → PurchaseItem → InventoryBatch → Product
@@ -338,7 +332,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Supplier ────────────────────────────────────────────
   // Architecture: Supplier → Purchase → InventoryBatch → Product
   // One product can have many suppliers (with different purchase prices).
   // Never store supplier inside Product permanently.
@@ -352,7 +345,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Customer (DORMANT) ──────────────────────────────────────
 
   function Customer({ id, name, phone = null, email = null, type = 'walk_in', address = {}, totalOrders = 0, totalSpent = 0, notes = '', isActive = true, createdAt, updatedAt }) {
     return {
@@ -363,10 +355,12 @@ const Schema = (function () {
     };
   }
 
-  // ── User (DORMANT) ────────────────────────────────────────
   // ADR-002: identity-only. Roles are NEVER stored here — they live
-  // per store in StoreMembership. Migrated role/storeId/permissions
-  // fields were removed (this factory had zero production callers).
+  // per store in StoreMembership. This factory documents the canonical
+  // identity shape and is exercised by the harness; production Firestore
+  // 'users' documents are built from AuthService profiles
+  // ({ id, role, displayName }) during Phase 17 migration / Phase 21
+  // reconciliation.
 
   function User({ id, email, name, phone = null, emailVerified = false, isActive = true, createdAt, updatedAt }) {
     return {
@@ -376,11 +370,13 @@ const Schema = (function () {
     };
   }
 
-  // ── Store (DORMANT) ───────────────────────────────────────
-  // ADR-001/ADR-002: one store owns the entire data tree
-  // (stores/{storeId}/...). storeId is immutable; code is the
+  // ADR-001/ADR-002: storeId is immutable; code is the
   // human-readable PPP-XXXX identifier (ADR-001 §6). primaryOwnerUid
   // points to the exactly-one primary Owner membership (ADR-001 §5).
+  // Implemented layout (Phase 17/21): flat top-level 'stores'
+  // collection, document keyed by storeId (the ADR's nested
+  // stores/{storeId}/... tree applies to data ownership, not the
+  // Firestore identity collection layout).
 
   function Store({ id, code, name = 'My Hardware Store', primaryOwnerUid = null, currency = 'INR', currencySymbol = '\u20B9', status = 'active', createdAt, updatedAt }) {
     return {
@@ -390,10 +386,11 @@ const Schema = (function () {
     };
   }
 
-  // ── Store Membership (DORMANT) ────────────────────────────
   // ADR-001 §4: a user's role is per-store, never global.
-  // Firestore path: stores/{storeId}/memberships/{uid}.
-  // Exactly one Owner per store is enforced by the service layer
+  // Implemented layout (Phase 17/21): flat top-level 'memberships'
+  // collection, document keyed by the composite id
+  // `storeId + '__' + uid` (see MembershipService._id). Exactly one
+  // Owner per store is enforced by the service layer
   // (last-owner protection), not by this shape.
 
   function StoreMembership({ id, storeId, uid, role = 'staff', invitedBy = null, invitedAt = null, isActive = true, createdAt, updatedAt }) {
@@ -404,7 +401,111 @@ const Schema = (function () {
     };
   }
 
-  // ── Store Settings ────────────────────────────────────────
+  // ADR-001 §4: staff/admin join a store by invitation, not by global
+  // profile edits. Implemented layout (Phase 17/21): flat top-level
+  // 'invitations' collection, document keyed by the token.
+  // token is a high-entropy secret generated by the service layer.
+  // Invitees accept with a role of ADMIN or STAFF only
+  // (OWNER is never assigned via invitation).
+
+  const INVITATION_STATUS = {
+    PENDING:  'pending',
+    ACCEPTED: 'accepted',
+    REVOKED:  'revoked',
+    EXPIRED:  'expired'
+  };
+
+  function Invitation({ token, storeId, email, role = 'staff', status = 'pending', expiresAt, createdBy = null, acceptedBy = null, acceptedAt = null, revokedBy = null, revokedAt = null, createdAt, updatedAt }) {
+    return {
+      token, storeId, email, role, status,
+      expiresAt: expiresAt || null,
+      createdBy,
+      acceptedBy,
+      acceptedAt,
+      revokedBy,
+      revokedAt,
+      createdAt: createdAt || Timestamp(),
+      updatedAt: updatedAt || Timestamp()
+    };
+  }
+
+  // Phase 10: verification state is stored separately from
+  // authentication in a top-level collection keyed by a high-
+  // entropy token. Lifecycle: pending -> verified | expired;
+  // 'unverified' is the derived default when no record exists.
+
+  const VERIFICATION_STATUS = {
+    UNVERIFIED: 'unverified',
+    PENDING:    'pending',
+    VERIFIED:   'verified',
+    EXPIRED:    'expired'
+  };
+
+  function EmailVerification({ token, email, uid = null, status = 'pending', expiresAt, requestedBy = null, lastSentAt = null, verifiedAt = null, createdAt, updatedAt }) {
+    return {
+      token, email, uid, status,
+      expiresAt: expiresAt || null,
+      requestedBy,
+      lastSentAt: lastSentAt || null,
+      verifiedAt,
+      createdAt: createdAt || Timestamp(),
+      updatedAt: updatedAt || Timestamp()
+    };
+  }
+
+  // Phase 11: phone verification state is stored separately from
+  // authentication in a top-level collection keyed by the phone
+  // number (one active record per phone). Lifecycle: pending ->
+  // verified | expired; 'unverified' is the derived default when no
+  // record exists. The OTP + attempt counters live in the record.
+
+  const PHONE_VERIFICATION_STATUS = {
+    UNVERIFIED: 'unverified',
+    PENDING:    'pending',
+    VERIFIED:   'verified',
+    EXPIRED:    'expired'
+  };
+
+  function PhoneVerification({ phone, uid = null, otp, status = 'pending', expiresAt, requestedBy = null, lastSentAt = null, attemptsUsed = 0, maxAttempts = null, verifiedAt = null, createdAt, updatedAt }) {
+    return {
+      phone, uid, otp, status,
+      expiresAt: expiresAt || null,
+      requestedBy,
+      lastSentAt: lastSentAt || null,
+      attemptsUsed,
+      maxAttempts,
+      verifiedAt,
+      createdAt: createdAt || Timestamp(),
+      updatedAt: updatedAt || Timestamp()
+    };
+  }
+
+  // Phase 12: recovery state is stored separately from authentication
+  // in a top-level collection keyed by a high-entropy token. Requests
+  // require a verified email / phone (verified via the Phase 10/11
+  // services) and are dispatched through EmailService / SMSService.
+  // Lifecycle: pending -> completed | expired | revoked.
+
+  const RECOVERY_STATUS = {
+    PENDING:    'pending',
+    COMPLETED:  'completed',
+    EXPIRED:    'expired',
+    REVOKED:    'revoked'
+  };
+
+  function AccountRecovery({ token, type, target, uid = null, status = 'pending', expiresAt, requestedBy = null, lastSentAt = null, completedAt = null, revokedAt = null, createdAt, updatedAt }) {
+    return {
+      token, type, target, uid, status,
+      expiresAt: expiresAt || null,
+      requestedBy,
+      lastSentAt: lastSentAt || null,
+      completedAt,
+      revokedAt,
+      createdAt: createdAt || Timestamp(),
+      updatedAt: updatedAt || Timestamp()
+    };
+  }
+
 
   function StoreSettings({ id, storeId, name = 'My Hardware Store', currency = 'INR', currencySymbol = '\u20B9', dateFormat = 'DD/MM/YYYY', refPrefix = '', refStartNumber = 1, lowStockThreshold = 10, negativeStockAllowed = false, createdAt, updatedAt }) {
     return {
@@ -416,7 +517,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Order Item ────────────────────────────────────────────
   // Stores the selected unit and computed price at time of add.
   // Pricing is calculated by ProductService, not the UI.
   // Future: returnedQty/returnReason support Return orders.
@@ -431,7 +531,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Suggestion (AI Integration) ─────────────────────────
   // AI never edits data directly. AI only recommends.
   // Flow: AI → Suggestion → User Approves → Execute
   // Each suggestion captures: what changed, why, confidence.
@@ -469,7 +568,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Audit Log ──────────────────────────────────────────
   // Every important action creates a log entry.
   // Reports will later read these logs.
   // AI never writes directly — AI creates Suggestion, user approves, then audit log records it.
@@ -505,7 +603,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Product Stats (Behavior Memory) ─────────────────────
   // One row per product. Updated incrementally on order completion.
   // Storage bounded by catalog size, not order volume.
   // Powers sortProductsByPriority with O(1) per product lookup.
@@ -523,7 +620,6 @@ const Schema = (function () {
     };
   }
 
-  // ── Purchase Status ────────────────────────────────────
   // Centralized Purchase Status constants.
   // Reused by future Purchase modules.
 
@@ -537,7 +633,6 @@ const Schema = (function () {
     CANCELLED: 'cancelled'
   };
 
-  // ── PUBLIC API ────────────────────────────────────────────
   return {
     Category,
     Brand,
@@ -555,6 +650,14 @@ const Schema = (function () {
     User,
     Store,
     StoreMembership,
+    Invitation,
+    INVITATION_STATUS,
+    EmailVerification,
+    VERIFICATION_STATUS,
+    PhoneVerification,
+    PHONE_VERIFICATION_STATUS,
+    AccountRecovery,
+    RECOVERY_STATUS,
     StoreSettings,
     OrderItem,
     Suggestion,

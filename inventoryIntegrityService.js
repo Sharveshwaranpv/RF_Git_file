@@ -18,7 +18,6 @@
 var InventoryIntegrityService = (function () {
   'use strict';
 
-  // ── Service Access ─────────────────────────────────────
 
   /**
    * Get ProductService instance.
@@ -41,7 +40,6 @@ var InventoryIntegrityService = (function () {
     return typeof ProductInventoryIntegration !== 'undefined' ? ProductInventoryIntegration : null;
   }
 
-  // ── Validation Helpers ─────────────────────────────────
 
   /**
    * Get all active products (not deleted).
@@ -79,7 +77,6 @@ var InventoryIntegrityService = (function () {
     return inventory ? [inventory] : [];
   }
 
-  // ── Validation API ─────────────────────────────────────
 
   /**
    * Validate the entire Product ↔ Inventory relationship.
@@ -160,7 +157,6 @@ var InventoryIntegrityService = (function () {
     };
   }
 
-  // ── Repair Missing Inventory ───────────────────────────
 
   /**
    * Create missing Inventory records using ProductInventoryIntegrationService.
@@ -217,7 +213,6 @@ var InventoryIntegrityService = (function () {
     };
   }
 
-  // ── Duplicate Detection ────────────────────────────────
 
   /**
    * Check if a product has duplicate inventory records.
@@ -240,7 +235,6 @@ var InventoryIntegrityService = (function () {
     return _getInventoryForProduct(productId);
   }
 
-  // ── Duplicate Repair ───────────────────────────────────
 
   /**
    * Repair duplicate inventory records for a product.
@@ -325,7 +319,6 @@ var InventoryIntegrityService = (function () {
     };
   }
 
-  // ── Full Repair ────────────────────────────────────────
 
   /**
    * Repair all inventory integrity issues.
@@ -364,7 +357,6 @@ var InventoryIntegrityService = (function () {
     };
   }
 
-  // ── Public API ────────────────────────────────────────
 
   return {
     // Validation

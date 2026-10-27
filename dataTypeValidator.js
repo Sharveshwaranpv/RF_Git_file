@@ -60,9 +60,7 @@ var DataTypeValidator = (function () {
     decimal: 'Decimal Number'
   };
 
-  // ─────────────────────────────────────────────
   // Type checkers
-  // ─────────────────────────────────────────────
 
   /**
    * Check if a value is a valid integer.
@@ -131,9 +129,7 @@ var DataTypeValidator = (function () {
     }
   }
 
-  // ─────────────────────────────────────────────
   // Sheet helpers
-  // ─────────────────────────────────────────────
 
   /**
    * Extract rows from a SheetJS worksheet as arrays of cell values.
@@ -169,9 +165,7 @@ var DataTypeValidator = (function () {
     return letter;
   }
 
-  // ─────────────────────────────────────────────
   // Public API
-  // ─────────────────────────────────────────────
 
   /**
    * Validate data types for all mapped columns across the entire worksheet.

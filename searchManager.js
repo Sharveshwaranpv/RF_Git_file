@@ -12,7 +12,6 @@ const SearchManager = (function () {
 
   const CUSTOMER_ORDERS = 'Customer Orders';
 
-  // ── CATEGORY FILTERS ──────────────────────────────────────
 
   function getCategories() {
     return ProductService.getCategoryNames();
@@ -34,7 +33,6 @@ const SearchManager = (function () {
     return activeCategory;
   }
 
-  // ── SEARCH ────────────────────────────────────────────────
 
   function search(query, subcategory) {
     lastQuery = query;
@@ -50,7 +48,6 @@ const SearchManager = (function () {
     return lastQuery;
   }
 
-  // ── PRODUCT ACCESS ────────────────────────────────────────
 
   function getProduct(id) {
     // Try schema-first, fallback to legacy
@@ -62,7 +59,6 @@ const SearchManager = (function () {
     return db_getProduct(id);
   }
 
-  // ── LOCATION FORMATTERS ───────────────────────────────────
   // Delegated to ProductService for future flexibility
 
   function formatShort(productOrItem) {
@@ -73,7 +69,6 @@ const SearchManager = (function () {
     return ProductService.formatLocationFull(productOrItem);
   }
 
-  // ── PUBLIC API ────────────────────────────────────────────
   return {
     CUSTOMER_ORDERS,
     getCategories,

@@ -22,7 +22,6 @@ const AIService = (function () {
   let _config = {};
   let _enabled = false;
 
-  // ── CONFIGURATION ──────────────────────────────────────
 
   function configure(provider, options) {
     _provider = provider;  // 'local' | 'remote' | null
@@ -45,7 +44,6 @@ const AIService = (function () {
     return [];
   }
 
-  // ── SUGGESTION MANAGEMENT ──────────────────────────────
 
   function createSuggestion(type, entityId, currentData, suggestedData, reason, confidence) {
     if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
@@ -88,7 +86,6 @@ const AIService = (function () {
     return getSuggestions({ status: Schema.SUGGESTION_STATUS.PENDING });
   }
 
-  // ── APPROVE / REJECT ──────────────────────────────────
   // Approve: execute the suggested change, then mark as executed.
   // Reject: mark as rejected, discard.
 
@@ -126,7 +123,6 @@ const AIService = (function () {
     });
   }
 
-  // ── INTERNAL: EXECUTE ──────────────────────────────────
   // Applies the suggested change to the actual entity.
   // Each suggestion type has its own execution logic.
 
@@ -152,7 +148,6 @@ const AIService = (function () {
     }
   }
 
-  // ── PROVIDER ABSTRACTION ──────────────────────────────
   // Future: swap this for local open-source LLM or remote API.
 
   function _callProvider(prompt) {
@@ -160,7 +155,6 @@ const AIService = (function () {
     return { suggestions: [] };
   }
 
-  // ── PUBLIC API ────────────────────────────────────────
   return {
     configure,
     isEnabled,

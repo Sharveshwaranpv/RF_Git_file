@@ -6,13 +6,11 @@
 // ============================================================
 
 const ProductService = (function () {
-  // ── STATE ─────────────────────────────────────────────────
   let _productCache = null;
   let _categoryCache = null;
   let _brandCache = null;
   let _locationCache = null;
 
-  // ── NORMALIZATION ─────────────────────────────────────────
   // Converts flat database.js records into schema-compliant shapes.
   // This is a bridge — when we migrate to Firebase, this goes away.
 
@@ -59,9 +57,7 @@ const ProductService = (function () {
     });
   }
 
-  // ── HEURISTIC HELPERS ──────────────────────────────────────
 
-  // ── VARIANT DIMENSIONS ──────────────────────────────────────
   // Each product category has structured variant dimensions.
   // Instead of a flat "variantType" string, products have multiple
   // dimensions with selectable options.
@@ -132,7 +128,6 @@ const ProductService = (function () {
       .replace(/^_+|_+$/g, '');
   }
 
-  // ── MIGRATION LAYER ───────────────────────────────────────
   // Pure 1:1 mapper. Each legacy record → one normalized product.
   // No merging, no deduplication, no data transformation.
   // The original PRODUCT_DATABASE is never modified.
@@ -242,6 +237,11 @@ const ProductService = (function () {
 
     const sellingMethod = _deriveSellingMethod(unitId);
 
+    // Preserve lifecycle timestamps carried in the legacy local mirror
+    // (written by saveProductsToDB). Missing → Schema default (now).
+    const rawCreatedAt = _normalizeDateValue(raw.createdAt);
+    const rawUpdatedAt = _normalizeDateValue(raw.updatedAt);
+
     // Schema.Product returns a fixed shape — spread it, then attach
     // backward-compat fields that downstream code depends on.
     const base = Schema.Product({
@@ -269,6 +269,8 @@ const ProductService = (function () {
       variantType: raw.type || null,
       brand: raw.brand || null,
       subCat: raw.sub || null,
+      createdAt: rawCreatedAt,
+      updatedAt: rawUpdatedAt,
     });
 
     return {
@@ -292,7 +294,6 @@ const ProductService = (function () {
     return rawDb.map(migrateProduct);
   }
 
-  // ── CACHE BUILDERS ────────────────────────────────────────
 
   function _ensureCache() {
     if (_productCache) return;
@@ -363,7 +364,6 @@ const ProductService = (function () {
     }
   }
 
-  // ── FIRESTORE LOADING (Phase 2) ──────────────────────────
   // Async: tries Firestore first, falls back silently to local cache.
   // Call this once on boot after _ensureCache() has run.
   // The sync cache is already populated from localStorage/database.js,
@@ -402,6 +402,34 @@ const ProductService = (function () {
       ErrorLogger.warn('Firestore load failed: ' + e.message, { module: 'ProductService', fn: 'loadProductsFromFirestore' });
       return false;
     }
+  }
+
+  // Normalize any date-like value (Firestore Timestamp, Date, ISO string,
+  // epoch number, or Date-stamped string) to a single ISO-8601 string.
+  // Returns null for missing/unparseable values so the UI can fall back to '—'.
+  // This is the single boundary where date normalization happens — UI code
+  // always receives a valid ISO string (or null) and never needs to convert.
+  function _normalizeDateValue(value) {
+    if (value instanceof Date) {
+      return !isNaN(value.getTime()) ? value.toISOString() : null;
+    }
+    if (value && typeof value === 'object' && typeof value.toDate === 'function') {
+      try {
+        const d = value.toDate();
+        return !isNaN(d.getTime()) ? d.toISOString() : null;
+      } catch (e) {
+        return null;
+      }
+    }
+    if (typeof value === 'string' && String(value).trim()) {
+      const d = new Date(String(value));
+      return !isNaN(d.getTime()) ? d.toISOString() : null;
+    }
+    if (typeof value === 'number' && isFinite(value)) {
+      const d = new Date(value);
+      return !isNaN(d.getTime()) ? d.toISOString() : null;
+    }
+    return null;
   }
 
   // Rebuild cache directly from Firestore documents (already normalized).
@@ -448,8 +476,8 @@ const ProductService = (function () {
         variantType: doc.variantType || null,
         brand: doc.brand || null,
         subCat: doc.subCat || null,
-        createdAt: doc.createdAt || new Date(),
-        updatedAt: doc.updatedAt || new Date(),
+        createdAt: _normalizeDateValue(doc.createdAt) || new Date().toISOString(),
+        updatedAt: _normalizeDateValue(doc.updatedAt) || new Date().toISOString(),
 
         // Backward-compat fields (from migration, required by app)
         _rawId: _legacyNumericId(doc),
@@ -479,7 +507,6 @@ const ProductService = (function () {
     }
   }
 
-  // ── PRODUCT ID RESOLUTION ─────────────────────────────────
   // Single source of truth for resolving any product reference to the
   // canonical cache key (product.id). Accepts:
   //   - canonical schema ids          ('prod_1')
@@ -552,7 +579,12 @@ const ProductService = (function () {
         row: p.row !== undefined ? p.row : null,
         col: p.col || '',
         grade: p.grade || null,
-        allowedUnits: p.allowedUnits
+        allowedUnits: p.allowedUnits,
+        // Preserve lifecycle timestamps through the legacy local mirror so
+        // updatedAt survives reload/restart (normalization stays in the
+        // service layer; UI never converts dates).
+        createdAt: _normalizeDateValue(p.createdAt) || null,
+        updatedAt: _normalizeDateValue(p.updatedAt) || null
       };
     });
     localStorage.setItem('rackfinder_product_database', JSON.stringify(rawList));
@@ -571,7 +603,6 @@ const ProductService = (function () {
     _ensureCache();
   }
 
-  // ── PUBLIC API: Products ──────────────────────────────────
 
   function getProduct(id) {
     const canonicalId = _resolveProductId(id);
@@ -620,7 +651,6 @@ const ProductService = (function () {
         const variantLower = (p.variantType || '').toLowerCase();
         let score = 0;
 
-        // ── SCORING TIERS ──────────────────────────────────
         // 1. Exact Match (100)
         if (nameLower === q || displayNameLower === q || variantLower === q) {
           score = 100;
@@ -688,7 +718,6 @@ const ProductService = (function () {
     return results;
   }
 
-  // ── PUBLIC API: Categories ────────────────────────────────
 
   function getCategories() {
     _ensureCache();
@@ -705,7 +734,6 @@ const ProductService = (function () {
     return _categoryCache.get(id) || null;
   }
 
-  // ── PUBLIC API: Brands ────────────────────────────────────
 
   function getBrands() {
     _ensureCache();
@@ -717,7 +745,6 @@ const ProductService = (function () {
     return _brandCache.get(id) || null;
   }
 
-  // ── PUBLIC API: Variants ──────────────────────────────────
 
   function getVariantDimensions(productId) {
     const product = getProduct(productId);
@@ -759,7 +786,6 @@ const ProductService = (function () {
     })];
   }
 
-  // ── PUBLIC API: Selling Units ─────────────────────────────
 
   function getSellingUnits(productId) {
     const product = getProduct(productId);
@@ -776,7 +802,6 @@ const ProductService = (function () {
     })];
   }
 
-  // ── PUBLIC API: Locations ─────────────────────────────────
 
   function getLocation(id) {
     _ensureCache();
@@ -831,7 +856,6 @@ const ProductService = (function () {
     return { rack: 'Rack — ' + rackLetter, detail: 'Row ' + p.row + ', Column ' + colStr };
   }
 
-  // ── NEW PRICING & UNITS API ───────────────────────────────
 
   function getProductWithUnits(productId) {
     return getProduct(productId);
@@ -942,7 +966,6 @@ const ProductService = (function () {
 
     var isIncompleteImport = productData._isIncompleteImport === true;
 
-    // ── Authorization ──
     // Read-only (demo) sessions may not create products through any path,
     // including incomplete imports.
     if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
@@ -955,7 +978,6 @@ const ProductService = (function () {
       return null;
     }
 
-    // ── Sanitization ──
     if (typeof SanitizationService !== 'undefined') {
       productData = Object.assign({}, productData);
       if (productData.name) productData.name = SanitizationService.sanitizeProductName(productData.name);
@@ -968,7 +990,6 @@ const ProductService = (function () {
       if (productData.barcode) productData.barcode = SanitizationService.sanitizeId(productData.barcode);
     }
 
-    // ── Validation ──
     // Incomplete imports use lightweight validation (missing fields expected).
     // All other paths use full product validation.
     if (typeof ValidationService !== 'undefined') {
@@ -1038,8 +1059,8 @@ const ProductService = (function () {
       variantType: productData.variantType || '',
       brand: productData.brand || 'Generic',
       subCat: productData.sub || '',
-      createdAt: new Date(),
-      updatedAt: new Date()
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
     });
 
     const product = {
@@ -1062,7 +1083,6 @@ const ProductService = (function () {
       DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, prodId, product);
     }
 
-    // ── Audit Logging ──
     if (typeof AuditService !== 'undefined') {
       var user = (typeof AuthService !== 'undefined' && AuthService.getCurrentUser()) || null;
       AuditService.log(
@@ -1085,7 +1105,6 @@ const ProductService = (function () {
     const product = canonicalId ? _productCache.get(canonicalId) : null;
     if (!product) return null;
 
-    // ── Authorization ──
     if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
       ErrorLogger.warn('Unauthorized product update attempt', { module: 'ProductService', fn: 'updateProduct', productId: productId });
       return null;
@@ -1103,7 +1122,6 @@ const ProductService = (function () {
       isActive: product.isActive
     };
 
-    // ── Sanitization ──
     if (typeof SanitizationService !== 'undefined') {
       productData = Object.assign({}, productData);
       if (productData.name) productData.name = SanitizationService.sanitizeProductName(productData.name);
@@ -1178,7 +1196,7 @@ const ProductService = (function () {
       _col: productData.col !== undefined ? productData.col : product._col,
       _displayName: productData.name !== undefined ? productData.name : product._displayName,
       isActive: productData.status !== undefined ? (productData.status !== 'inactive') : product.isActive,
-      updatedAt: new Date()
+      updatedAt: new Date().toISOString()
     };
 
     _productCache.set(canonicalId, updated);
@@ -1188,7 +1206,6 @@ const ProductService = (function () {
       DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, canonicalId, updated);
     }
 
-    // ── Audit Logging ──
     if (typeof AuditService !== 'undefined') {
       var afterSnapshot = {
         name: updated.name,
@@ -1215,13 +1232,53 @@ const ProductService = (function () {
     return updated;
   }
 
+  /**
+   * Apply a signed stock delta to a product and persist it through the same
+   * path as updateProduct (local DB + Firestore). Used by Sales completion
+   * (strict stock control) so the Inventory dashboard and reload stay
+   * consistent. Gated by canWrite (order completion) rather than
+   * products:manage, because stock movement is a sales operation.
+   *
+   * @param {string|number} productId Canonical or legacy numeric id
+   * @param {number} delta Signed quantity change (negative = deduct)
+   * @returns {Object|null} The updated product, or null when the product is
+   *   missing, the caller cannot write, the delta is invalid, or the change
+   *   would drive currentStock below zero.
+   */
+  function adjustCurrentStock(productId, delta) {
+    _ensureCache();
+    if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
+
+    const canonicalId = _resolveProductId(productId);
+    const product = canonicalId ? _productCache.get(canonicalId) : null;
+    if (!product) return null;
+
+    const change = Number(delta);
+    if (!Number.isFinite(change) || change === 0) return null;
+
+    const current = Number(product.currentStock);
+    const base = Number.isFinite(current) ? current : 0;
+    const next = base + change;
+    if (next < 0) return null;
+
+    product.currentStock = next;
+    product.updatedAt = new Date().toISOString();
+    _productCache.set(canonicalId, product);
+    saveProductsToDB();
+
+    if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
+      DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, canonicalId, product);
+    }
+
+    return product;
+  }
+
   function deleteProduct(productId) {
     _ensureCache();
     const canonicalId = _resolveProductId(productId);
     const product = canonicalId ? _productCache.get(canonicalId) : null;
     if (!product) return false;
 
-    // ── Authorization ──
     if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
       ErrorLogger.warn('Unauthorized product delete attempt', { module: 'ProductService', fn: 'deleteProduct', productId: productId });
       return false;
@@ -1230,14 +1287,13 @@ const ProductService = (function () {
     // ── Always soft-delete (preserve historical order references) ──
     product.isDeleted = true;
     product.isActive = false;
-    product.updatedAt = new Date();
+    product.updatedAt = new Date().toISOString();
     saveProductsToDB();
 
     if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
       DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, canonicalId, product);
     }
 
-    // ── Audit Logging ──
     if (typeof AuditService !== 'undefined') {
       var user = (typeof AuthService !== 'undefined' && AuthService.getCurrentUser()) || null;
       AuditService.log(
@@ -1260,23 +1316,20 @@ const ProductService = (function () {
     const product = canonicalId ? _productCache.get(canonicalId) : null;
     if (!product || !product.isDeleted) return null;
 
-    // ── Authorization ──
     if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
       ErrorLogger.warn('Unauthorized product restore attempt', { module: 'ProductService', fn: 'restoreProduct', productId: productId });
       return null;
     }
 
-    // ── Restore ──
     product.isDeleted = false;
     product.isActive = true;
-    product.updatedAt = new Date();
+    product.updatedAt = new Date().toISOString();
     saveProductsToDB();
 
     if (typeof DBAdapter !== 'undefined' && DBAdapter.isFirestoreAvailable()) {
       DBAdapter.writeToFirestore(FIRESTORE_COLLECTION, canonicalId, product);
     }
 
-    // ── Audit Logging ──
     if (typeof AuditService !== 'undefined') {
       var user = (typeof AuthService !== 'undefined' && AuthService.getCurrentUser()) || null;
       AuditService.log(
@@ -1297,7 +1350,12 @@ const ProductService = (function () {
     if (typeof OrderManager === 'undefined') return false;
     const completed = OrderManager.getCompletedOrders() || [];
     for (const order of completed) {
-      if (order.items && order.items.some(item => item.productId === productId)) {
+      if (order.items && order.items.some(item => {
+        // Item ids may be legacy numeric or canonical prod_*; resolve both sides
+        // through the compatibility layer before comparing.
+        const resolvedItemId = _resolveProductId(item.productId);
+        return resolvedItemId !== null && resolvedItemId === productId;
+      })) {
         return true;
       }
     }
@@ -1343,12 +1401,12 @@ const ProductService = (function () {
     return schemaProducts.map(toLegacyProduct).filter(Boolean);
   }
 
-  // ── PUBLIC API ────────────────────────────────────────────
   return {
     // Products
     getProduct,
     createProduct,
     updateProduct,
+    adjustCurrentStock,
     deleteProduct,
     restoreProduct,
     saveProductsToDB,

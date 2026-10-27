@@ -235,9 +235,7 @@ var ImportAnalysisReport = (function () {
     return { score: score, level: level };
   }
 
-  // ─────────────────────────────────────────────
   // Public API
-  // ─────────────────────────────────────────────
 
   /**
    * Generate the Import Analysis Report.

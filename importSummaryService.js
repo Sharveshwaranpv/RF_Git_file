@@ -17,14 +17,12 @@
 var ImportSummaryService = (function () {
   'use strict';
 
-  // ── Overall Status Constants ──────────────────────────
   var OVERALL_STATUS = {
     COMPLETED_SUCCESSFULLY: 'Completed Successfully',
     COMPLETED_WITH_WARNINGS: 'Completed With Warnings',
     FAILED: 'Failed'
   };
 
-  // ── Next Action Types ─────────────────────────────────
   var ACTION_TYPES = {
     REVIEW_DUPLICATES: 'review_duplicates',
     REVIEW_CONFLICTS: 'review_conflicts',
@@ -75,7 +73,6 @@ var ImportSummaryService = (function () {
     return minutes + 'm ' + seconds + 's';
   }
 
-  // ── Section Builders ──────────────────────────────────
 
   /**
    * Build the Import Overview section.
@@ -241,9 +238,7 @@ var ImportSummaryService = (function () {
     return actions;
   }
 
-  // ─────────────────────────────────────────────
   // Public API
-  // ─────────────────────────────────────────────
 
   /**
    * Generate the Import Summary.

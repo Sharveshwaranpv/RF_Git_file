@@ -28,10 +28,8 @@
 const AuditService = (function () {
   var AUDIT_ACTIONS = Schema.AUDIT_ACTIONS;
 
-  // ── LOGMANAGER REFERENCE ───────────────────────────────
   var _logManager = null;
 
-  // ── LOG ───────────────────────────────────────────────
 
   function log(action, entityType, entityId, before, after, metadata, userId) {
     var entry = Schema.AuditLog({
@@ -53,7 +51,6 @@ const AuditService = (function () {
     return entry;
   }
 
-  // ── CONVENIENCE LOGGERS ────────────────────────────────
 
   function logSale(orderId, item, action) {
     return log(
@@ -121,13 +118,11 @@ const AuditService = (function () {
     );
   }
 
-  // ── LOGMANAGER REGISTRATION ───────────────────────────
 
   function setLogManager(manager) {
     _logManager = manager;
   }
 
-  // ── QUERY ─────────────────────────────────────────────
 
   function getLogs(filters) {
     if (_logManager) return _logManager.getAuditLogs(filters);
@@ -145,7 +140,6 @@ const AuditService = (function () {
     return [];
   }
 
-  // ── PUBLIC API ────────────────────────────────────────
   return {
     log:              log,
     logSale:          logSale,

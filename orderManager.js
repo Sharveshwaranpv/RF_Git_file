@@ -12,7 +12,6 @@
 // ============================================================
 
 const OrderManager = (function () {
-  // ── STATE ─────────────────────────────────────────────────
   let orders = [];           // active orders (pending + picking)
   let completedOrders = [];  // completed history
   let trashOrders = [];      // trash bin (auto-delete after 3 days)
@@ -22,7 +21,6 @@ const OrderManager = (function () {
   const undoHistory = {};    // orderId → [{items, timestamp}] — undo snapshots
   const MAX_UNDO = 50;
 
-  // ── AUTHORIZATION ──────────────────────────────────────
   // Read-only (DEMO) users must never be able to mutate order state,
   // even through direct service calls from DevTools.
   function _canWrite() {
@@ -31,7 +29,6 @@ const OrderManager = (function () {
       AuthService.canWrite();
   }
 
-  // ── UNDO HELPERS ────────────────────────────────────────
   function _pushSnapshot(orderId) {
     const order = getOrder(orderId);
     if (!order) return;
@@ -75,7 +72,6 @@ const OrderManager = (function () {
     }
   }
 
-  // ── STATUS CONFIG ─────────────────────────────────────────
   // Future pipeline: Quotation → Pending → Picking → Invoiced → Completed → Returned
   // cycleStatus() walks the active flow: pending → picking → completed
   // Other states are for explicit use by future modules.
@@ -90,7 +86,6 @@ const OrderManager = (function () {
     CANCELLED: { value: 'cancelled', label: 'Cancelled', color: '#6B7280', bg: '#F9FAFB' },
   };
 
-  // ── REFERENCE NUMBER GENERATOR ──────────────────────────
   // Excel-style alphabetical sequence: 1..999, A1..A999, B1..B999, ... Z999, AA1..AA999, ...
   function numToExcelAlpha(n) {
     n -= 1; // 1-based to 0-based
@@ -110,7 +105,6 @@ const OrderManager = (function () {
     return prefix + num;
   }
 
-  // ── INIT ──────────────────────────────────────────────────
   function init(savedData) {
     const data = savedData || {};
     orders = data.orders || [];
@@ -198,7 +192,6 @@ const OrderManager = (function () {
     });
   }
 
-  // ── REFERENCE NUMBER HELPERS ──────────────────────────────
   function getNextRefNumber() {
     return generateRefNumber(nextRefSeq);
   }
@@ -210,7 +203,6 @@ const OrderManager = (function () {
     return ref;
   }
 
-  // ── CRUD ──────────────────────────────────────────────────
 
   function createOrder({ customerName = '', phone = '', notes = '', type = 'order' }) {
     if (!_canWrite()) return null;
@@ -331,10 +323,138 @@ const OrderManager = (function () {
     return order;
   }
 
-  // ── STATUS & LIFECYCLE ────────────────────────────────────
   // Active flow: pending → picking → completed (what cycleStatus walks)
   // Full pipeline: quotation → pending → picking → invoiced → completed → returned
   // Other transitions use setStatus() directly.
+
+  // ── Strict Sales Stock Control (Phase 34B) ──────────────────
+  // On completion, requested quantities are validated against each
+  // product's live currentStock (the value the Inventory dashboard
+  // reads). A shortage blocks the whole completion; a successful
+  // completion deducts every line all-or-nothing and never allows a
+  // negative balance. ProductService owns persistence (local + Firestore).
+
+  function _resolveStockProduct(productId) {
+    if (typeof ProductService === 'undefined' || typeof ProductService.getProduct !== 'function') return null;
+    try { return ProductService.getProduct(productId) || null; } catch (e) { return null; }
+  }
+
+  function _availableStock(product) {
+    if (!product) return 0;
+    const n = Number(product.currentStock);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  // Merge the order's lines per resolved product (an order may list the
+  // same product across units/grades; the shortage must consider the total).
+  function _aggregateRequestedByProduct(order) {
+    const map = {};
+    const lines = [];
+    const items = (order && order.items) ? order.items : [];
+    items.forEach(function (item) {
+      const qty = Number(item && item.qty);
+      if (!Number.isFinite(qty) || qty <= 0) return;
+      const product = _resolveStockProduct(item.productId);
+      const key = product ? product.id : ('unknown:' + String(item.productId));
+      if (!map[key]) {
+        map[key] = { productId: key, product: product, name: (product && product.name) || (item.name || 'Unknown product'), qty: 0 };
+        lines.push(map[key]);
+      }
+      map[key].qty += qty;
+    });
+    return lines;
+  }
+
+  // Read-only check used by the UI to warn before attempting completion.
+  function validateStockForCompletion(orderId) {
+    const order = getOrder(orderId);
+    if (!order) return { ok: false, orderId: orderId, shortages: [], error: 'order_not_found' };
+    const shortages = [];
+    _aggregateRequestedByProduct(order).forEach(function (line) {
+      const available = _availableStock(line.product);
+      if (!line.product || available < line.qty) {
+        shortages.push({ productId: line.productId, name: line.name, requested: line.qty, available: available });
+      }
+    });
+    return { ok: shortages.length === 0, orderId: order.id, shortages: shortages };
+  }
+
+  // Phase 34C: reject an over-draw as soon as the product is added to the
+  // order, so the user sees the warning immediately instead of at completion.
+  // Mirrors the completion-time aggregate: the quantity being added PLUS what
+  // this order already commits for the same canonical product must not exceed
+  // the product's live currentStock. currentStock is NEVER mutated here (only
+  // a successful completion deducts). When a block is returned, the shortage's
+  // `available` reports the REMAINING quantity left for this order
+  // (max(0, currentStock - committed)), not the raw stock.
+  function validateStockForAddItem(orderId, product, qty) {
+    const order = getOrder(orderId);
+    const qtyNum = Number(qty);
+    if (!order || !Number.isFinite(qtyNum) || qtyNum <= 0) {
+      return { ok: true, orderId: orderId, shortages: [], reason: 'not_applicable' };
+    }
+    const resolved = _resolveStockProduct(product && product.id);
+    if (!resolved) {
+      return { ok: true, orderId: orderId, shortages: [], reason: 'unresolved' };
+    }
+    let committed = 0;
+    (order.items || []).forEach(function (item) {
+      const p = _resolveStockProduct(item.productId);
+      if (p && p.id === resolved.id) {
+        const q = Number(item && item.qty);
+        if (Number.isFinite(q) && q > 0) committed += q;
+      }
+    });
+    const available = _availableStock(resolved);
+    const remainingAvailable = Math.max(0, available - committed);
+    const totalRequested = committed + qtyNum;
+    if (totalRequested > available) {
+      return {
+        ok: false,
+        orderId: order.id,
+        shortages: [{
+          productId: resolved.id,
+          name: resolved.name || (product && product.name) || 'Product',
+          requested: qtyNum,
+          committed: committed,
+          totalRequested: totalRequested,
+          available: remainingAvailable
+        }]
+      };
+    }
+    return { ok: true, orderId: order.id, shortages: [], available: remainingAvailable };
+  }
+
+  function _revertAppliedStock(applied) {
+    if (typeof ProductService === 'undefined' || typeof ProductService.adjustCurrentStock !== 'function') return;
+    applied.forEach(function (entry) {
+      try { ProductService.adjustCurrentStock(entry.productId, entry.qty); } catch (e) { /* best effort */ }
+    });
+  }
+
+  // Validate + deduct every line atomically. Returns {ok, shortages}.
+  function _applyStockForCompletion(order) {
+    const lines = _aggregateRequestedByProduct(order);
+    const applied = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const available = _availableStock(line.product);
+      const shortage = { productId: line.productId, name: line.name, requested: line.qty, available: available };
+      if (!line.product || available < line.qty) {
+        _revertAppliedStock(applied);
+        return { ok: false, shortages: [shortage] };
+      }
+      const updated = (typeof ProductService !== 'undefined' && typeof ProductService.adjustCurrentStock === 'function')
+        ? ProductService.adjustCurrentStock(line.product.id, -line.qty)
+        : null;
+      if (!updated) {
+        _revertAppliedStock(applied);
+        return { ok: false, shortages: [shortage] };
+      }
+      applied.push({ productId: line.product.id, qty: line.qty });
+    }
+    return { ok: true, shortages: [] };
+  }
 
   function cycleStatus(id) {
     if (!_canWrite()) return null;
@@ -352,6 +472,10 @@ const OrderManager = (function () {
     } else {
       // In an external state (quotation/invoiced/etc) — jump into active flow
       newStatus = STATUS.PENDING.value;
+    }
+
+    if (newStatus === STATUS.COMPLETED.value && !_applyStockForCompletion(order).ok) {
+      return null;
     }
 
     const oldStatus = order.status;
@@ -396,6 +520,14 @@ const OrderManager = (function () {
     }
 
     if (!order) return false;
+
+    // Strict stock control: only deduct on the transition INTO completed,
+    // so re-setting an already-completed order never deducts twice.
+    const enteringCompletion = statusValue === STATUS.COMPLETED.value && order.status !== STATUS.COMPLETED.value;
+    if (enteringCompletion && !_applyStockForCompletion(order).ok) {
+      return false;
+    }
+
     order.status = statusValue;
 
     // Handle special timestamp fields
@@ -437,7 +569,6 @@ const OrderManager = (function () {
     return true;
   }
 
-  // ── RETURN ORDER (Priority 8) ──────────────────────────
   // Creates a return order linked to the original.
 
   function createReturnOrder(originalOrderId, { reason = '', items = [] } = {}) {
@@ -485,7 +616,6 @@ const OrderManager = (function () {
     return Object.values(STATUS).find(s => s.value === statusValue) || STATUS.PENDING;
   }
 
-  // ── DELETE / TRASH / RESTORE ────────────────────────────
 
   function deleteOrder(id) {
     if (!_canWrite()) return false;
@@ -554,12 +684,23 @@ const OrderManager = (function () {
     return true;
   }
 
-  // ── ITEMS ─────────────────────────────────────────────────
 
   function addItem(orderId, product, qty = 1, unitId = null, grade = null, variant = null) {
     if (!_canWrite()) return null;
     const order = getOrder(orderId);
     if (!order) return null;
+
+    // Early stock guard: a blocked add mutates nothing and returns a
+    // non-mutating result the UI surfaces as a warning toast.
+    const stockCheck = validateStockForAddItem(orderId, product, qty);
+    if (!stockCheck.ok) {
+      return {
+        action: 'blocked',
+        orderId: orderId,
+        shortages: stockCheck.shortages || [],
+        available: (stockCheck.shortages && stockCheck.shortages[0]) ? stockCheck.shortages[0].available : null
+      };
+    }
 
     _pushSnapshot(orderId);
 
@@ -674,7 +815,7 @@ const OrderManager = (function () {
     if (!order) return false;
     _pushSnapshot(orderId);
     const idx = order.items.findIndex(i =>
-      i.productId === productId &&
+      String(i.productId) === String(productId) &&
       i.unit === unitId &&
       i.grade === (grade || null) &&
       JSON.stringify(i.variant) === JSON.stringify(variant || null)
@@ -759,7 +900,6 @@ const OrderManager = (function () {
     return true;
   }
 
-  // ── PICKING LIST GENERATOR ──────────────────────────────
 
   function generatePickingList(orderId) {
     const order = getOrder(orderId);
@@ -781,7 +921,6 @@ const OrderManager = (function () {
     };
   }
 
-  // ── SERIALIZATION ─────────────────────────────────────────
 
   function toJSON() {
     const _ser = (list) => list.map(o => ({
@@ -814,7 +953,6 @@ const OrderManager = (function () {
     return result;
   }
 
-  // ── DBAdapter SYNC ──────────────────────────────────────
 
   function syncToDBAdapter() {
     if (!_canWrite()) return;
@@ -830,7 +968,6 @@ const OrderManager = (function () {
     }
   }
 
-  // ── PUBLIC API ────────────────────────────────────────────
   return {
     init,
     createOrder,
@@ -847,6 +984,8 @@ const OrderManager = (function () {
     permanentlyDelete,
     cycleStatus,
     setStatus,
+    validateStockForCompletion,
+    validateStockForAddItem,
     getStatusConfig,
     createReturnOrder,
     addItem,

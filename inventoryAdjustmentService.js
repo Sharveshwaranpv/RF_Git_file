@@ -29,7 +29,6 @@
 var InventoryAdjustmentService = (function () {
   'use strict';
 
-  // ── Service Access ─────────────────────────────────────
 
   /**
    * Get InventoryService instance.
@@ -45,7 +44,6 @@ var InventoryAdjustmentService = (function () {
     return typeof InventoryStatusService !== 'undefined' ? InventoryStatusService : null;
   }
 
-  // ── Validation Helpers ─────────────────────────────────
 
   /**
    * Validate that a quantity is a valid positive number.
@@ -110,7 +108,6 @@ var InventoryAdjustmentService = (function () {
     }
   }
 
-  // ── Core Adjustment API ────────────────────────────────
 
   /**
    * Generic inventory adjustment function.
@@ -259,7 +256,6 @@ var InventoryAdjustmentService = (function () {
     };
   }
 
-  // ── Convenience APIs ───────────────────────────────────
 
   /**
    * Increase stock for a product.
@@ -348,7 +344,6 @@ var InventoryAdjustmentService = (function () {
     });
   }
 
-  // ── Public API ────────────────────────────────────────
 
   return {
     // Core API

@@ -20,7 +20,6 @@ const PurchaseService = (function () {
 
   var COLLECTION = 'purchases';
 
-  // ── Service Access ─────────────────────────────────────
 
   function _getValidationService() {
     return typeof ValidationService !== 'undefined' ? ValidationService : null;
@@ -46,7 +45,6 @@ const PurchaseService = (function () {
     return typeof LogManager !== 'undefined' ? LogManager : null;
   }
 
-  // ── Helpers ───────────────────────────────────────────
 
   function _generateId() {
     return 'pur_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
@@ -56,7 +54,6 @@ const PurchaseService = (function () {
     return new Date().toISOString();
   }
 
-  // ── Validation ────────────────────────────────────────
 
   /**
    * Validate purchase data for creation.
@@ -113,7 +110,6 @@ const PurchaseService = (function () {
     return checks.length > 0 ? vs.merge(checks) : { valid: true, errors: [] };
   }
 
-  // ── Sanitization ──────────────────────────────────────
 
   /**
    * Sanitize purchase data.
@@ -148,7 +144,6 @@ const PurchaseService = (function () {
     return sanitized;
   }
 
-  // ── Audit ─────────────────────────────────────────────
 
   /**
    * Log an audit entry for purchase operations.
@@ -166,7 +161,6 @@ const PurchaseService = (function () {
     }
   }
 
-  // ── CREATE ────────────────────────────────────────────
 
   /**
    * Create a new Purchase record.
@@ -217,7 +211,6 @@ const PurchaseService = (function () {
     return created;
   }
 
-  // ── GET ───────────────────────────────────────────────
 
   /**
    * Get a purchase by ID.
@@ -262,7 +255,6 @@ const PurchaseService = (function () {
     return DBAdapter.query(COLLECTION, {});
   }
 
-  // ── UPDATE ────────────────────────────────────────────
 
   /**
    * Update an existing Purchase record.
@@ -340,7 +332,6 @@ const PurchaseService = (function () {
     return persisted;
   }
 
-  // ── EXISTS ────────────────────────────────────────────
 
   /**
    * Check if a purchase exists.
@@ -352,7 +343,6 @@ const PurchaseService = (function () {
     return getPurchase(purchaseId) !== null;
   }
 
-  // ── Public API ────────────────────────────────────────
 
   return {
     createPurchase: createPurchase,

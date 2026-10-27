@@ -6,7 +6,6 @@
 
 const APP_CONFIG = {
 
-  // ── Firebase ──────────────────────────────────────────────
   // Get from: Firebase Console → Project Settings → Your apps
   firebase: {
     apiKey:            '',
@@ -17,40 +16,33 @@ const APP_CONFIG = {
     appId:             ''
   },
 
-  // ── OpenAI (future) ───────────────────────────────────────
   openai: {
     apiKey: ''
   },
 
-  // ── Google Gemini (future) ────────────────────────────────
   gemini: {
     apiKey: ''
   },
 
-  // ── Clerk (future) ────────────────────────────────────────
   clerk: {
     publishableKey: ''
   },
 
-  // ── Supabase (future) ─────────────────────────────────────
   supabase: {
     url:        '',
     anonKey:    ''
   },
 
-  // ── Stripe (future) ───────────────────────────────────────
   stripe: {
     publishableKey: ''
   },
 
-  // ── Email Provider (future) ───────────────────────────────
   email: {
     provider:   '',   // e.g. 'sendgrid', 'resend', 'ses'
     apiKey:     '',
     fromAddress: ''
   },
 
-  // ── Demo Mode ────────────────────────────────────────────
   // Set enabled to true to show "Continue as Demo" on login.
   // The demo account must exist in Firebase Authentication.
   demoMode: {
@@ -58,5 +50,12 @@ const APP_CONFIG = {
     email:   'demo@storepilot.com',
     password: 'Demo@StorePilot1',
     role:    'demo'
+  },
+
+  // StorePilot V1 is ONE ACCOUNT = ONE STORE. multiStore:false disables the
+  // multi-store Store Switcher/routing for normal users while preserving the
+  // underlying architecture. Set true in a future release to re-enable it.
+  features: {
+    multiStore: false
   }
 };

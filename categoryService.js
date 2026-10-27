@@ -8,11 +8,9 @@
 const CategoryService = (function () {
   'use strict';
 
-  // ── STATE ─────────────────────────────────────────────────
   var _categoryCache = null;
   var _COLLECTION = 'categories';
 
-  // ── HELPERS ───────────────────────────────────────────────
 
   function _slugify(str) {
     return str
@@ -65,7 +63,6 @@ const CategoryService = (function () {
     });
   }
 
-  // ── CRUD OPERATIONS ───────────────────────────────────────
 
   function getCategory(id) {
     _ensureCache();
@@ -90,20 +87,17 @@ const CategoryService = (function () {
   function createCategory(categoryData) {
     _ensureCache();
 
-    // ── Authorization ──
     if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
       ErrorLogger.warn('Unauthorized category creation attempt', { module: 'CategoryService', fn: 'createCategory' });
       return null;
     }
 
-    // ── Sanitization ──
     if (typeof SanitizationService !== 'undefined') {
       categoryData = Object.assign({}, categoryData);
       if (categoryData.name) categoryData.name = SanitizationService.sanitizeCategory(categoryData.name);
       if (categoryData.description) categoryData.description = SanitizationService.sanitizeDescription(categoryData.description);
     }
 
-    // ── Validation ──
     if (typeof ValidationService !== 'undefined') {
       var validation = ValidationService.validateCategory(categoryData);
       if (!validation.valid) {
@@ -112,14 +106,12 @@ const CategoryService = (function () {
       }
     }
 
-    // ── Duplicate check ──
     var id = _slugify(categoryData.name);
     if (_categoryCache.has(id)) {
       ErrorLogger.warn('Category already exists', { module: 'CategoryService', fn: 'createCategory', categoryId: id });
       return null;
     }
 
-    // ── Create ──
     var cat = Schema.Category({
       id: id,
       name: categoryData.name,
@@ -136,7 +128,6 @@ const CategoryService = (function () {
     _categoryCache.set(id, cat);
     DBAdapter.write(_COLLECTION, id, cat);
 
-    // ── Audit Logging ──
     if (typeof AuditService !== 'undefined') {
       var user = (typeof AuthService !== 'undefined' && AuthService.getCurrentUser()) || null;
       AuditService.log(
@@ -158,7 +149,6 @@ const CategoryService = (function () {
     var cat = _categoryCache.get(categoryId);
     if (!cat) return null;
 
-    // ── Authorization ──
     if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
       ErrorLogger.warn('Unauthorized category update attempt', { module: 'CategoryService', fn: 'updateCategory', categoryId: categoryId });
       return null;
@@ -167,14 +157,12 @@ const CategoryService = (function () {
     // ── Snapshot before (for audit) ──
     var before = { name: cat.name, displayOrder: cat.displayOrder, isActive: cat.isActive };
 
-    // ── Sanitization ──
     if (typeof SanitizationService !== 'undefined') {
       categoryData = Object.assign({}, categoryData);
       if (categoryData.name) categoryData.name = SanitizationService.sanitizeCategory(categoryData.name);
       if (categoryData.description) categoryData.description = SanitizationService.sanitizeDescription(categoryData.description);
     }
 
-    // ── Validation ──
     if (typeof ValidationService !== 'undefined') {
       var merged = Object.assign({}, cat, categoryData);
       var validation = ValidationService.validateCategory(merged);
@@ -184,7 +172,6 @@ const CategoryService = (function () {
       }
     }
 
-    // ── Update ──
     if (categoryData.name !== undefined) {
       cat.name = categoryData.name;
       cat.slug = _slugify(categoryData.name);
@@ -202,7 +189,6 @@ const CategoryService = (function () {
     _categoryCache.set(categoryId, cat);
     DBAdapter.write(_COLLECTION, categoryId, cat);
 
-    // ── Audit Logging ──
     if (typeof AuditService !== 'undefined') {
       var after = { name: cat.name, displayOrder: cat.displayOrder, isActive: cat.isActive };
       var user = (typeof AuthService !== 'undefined' && AuthService.getCurrentUser()) || null;
@@ -225,7 +211,6 @@ const CategoryService = (function () {
     var cat = _categoryCache.get(categoryId);
     if (!cat) return false;
 
-    // ── Authorization ──
     if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
       ErrorLogger.warn('Unauthorized category delete attempt', { module: 'CategoryService', fn: 'deleteCategory', categoryId: categoryId });
       return false;
@@ -247,7 +232,6 @@ const CategoryService = (function () {
     _categoryCache.set(categoryId, cat);
     DBAdapter.write(_COLLECTION, categoryId, cat);
 
-    // ── Audit Logging ──
     if (typeof AuditService !== 'undefined') {
       var user = (typeof AuthService !== 'undefined' && AuthService.getCurrentUser()) || null;
       AuditService.log(
@@ -269,20 +253,17 @@ const CategoryService = (function () {
     var cat = _categoryCache.get(categoryId);
     if (!cat || !cat.isDeleted) return null;
 
-    // ── Authorization ──
     if (typeof AuthService !== 'undefined' && !AuthService.canManageProducts()) {
       ErrorLogger.warn('Unauthorized category restore attempt', { module: 'CategoryService', fn: 'restoreCategory', categoryId: categoryId });
       return null;
     }
 
-    // ── Restore ──
     cat.isDeleted = false;
     cat.isActive = true;
     cat.updatedAt = new Date();
     _categoryCache.set(categoryId, cat);
     DBAdapter.write(_COLLECTION, categoryId, cat);
 
-    // ── Audit Logging ──
     if (typeof AuditService !== 'undefined') {
       var user = (typeof AuthService !== 'undefined' && AuthService.getCurrentUser()) || null;
       AuditService.log(
@@ -363,7 +344,6 @@ const CategoryService = (function () {
     return cat;
   }
 
-  // ── PUBLIC API ────────────────────────────────────────────
 
   return {
     getCategory:        getCategory,

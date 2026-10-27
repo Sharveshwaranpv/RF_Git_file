@@ -10,32 +10,26 @@
 const LogManager = (function () {
   'use strict';
 
-  // ── RETENTION CONFIGURATION ─────────────────────────────
   // Days. Change here — no business logic modification needed.
   const LOG_RETENTION = {
     error:  90,
     audit:  365
   };
 
-  // ── STORAGE COLLECTIONS ────────────────────────────────
   const COLLECTIONS = {
     error:  'errorLogs',
     audit:  'auditLogs'
   };
 
-  // ── CLEANUP STATE ──────────────────────────────────────
   const CLEANUP_KEY = 'rackfinder_logmanager_last_cleanup';
   const _MAX_BUFFER = 2000;
 
-  // ── IN-MEMORY BUFFERS ─────────────────────────────────
   // Used before DBAdapter is available, and as fast read cache.
   var _errorBuffer = [];
   var _auditBuffer = [];
 
-  // ── DBADAPTER REFERENCE ────────────────────────────────
   var _dbReady = false;
 
-  // ── TIMESTAMP HELPER ───────────────────────────────────
 
   function _today() {
     return new Date().toISOString().slice(0, 10);
@@ -47,7 +41,6 @@ const LogManager = (function () {
     return d.toISOString();
   }
 
-  // ── STORE ──────────────────────────────────────────────
 
   function storeError(entry) {
     try {
@@ -75,7 +68,6 @@ const LogManager = (function () {
     }
   }
 
-  // ── READ ───────────────────────────────────────────────
 
   function getErrorLogs(filters) {
     if (_dbReady && typeof DBAdapter !== 'undefined') {
@@ -130,7 +122,6 @@ const LogManager = (function () {
     }).slice().reverse();
   }
 
-  // ── CLEANUP ────────────────────────────────────────────
 
   function _getLastCleanupDate() {
     try {
@@ -179,7 +170,6 @@ const LogManager = (function () {
     }
   }
 
-  // ── INITIALIZATION ─────────────────────────────────────
 
   function init() {
     // Connect to DBAdapter if available
@@ -204,7 +194,6 @@ const LogManager = (function () {
     }
   }
 
-  // ── CLEAR ──────────────────────────────────────────────
 
   function clearErrorLogs() {
     _errorBuffer.length = 0;
@@ -225,7 +214,6 @@ const LogManager = (function () {
     clearAuditLogs();
   }
 
-  // ── RETENTION CONFIG ───────────────────────────────────
 
   function getRetentionConfig() {
     return Object.assign({}, LOG_RETENTION);
@@ -238,7 +226,6 @@ const LogManager = (function () {
     }
   }
 
-  // ── PUBLIC API ─────────────────────────────────────────
 
   return {
     storeError:        storeError,

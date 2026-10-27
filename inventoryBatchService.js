@@ -46,11 +46,9 @@
 var InventoryBatchService = (function () {
   'use strict';
 
-  // ── Constants ─────────────────────────────────────────
 
   var COLLECTION = 'inventory_batches';
 
-  // ── Service Access ─────────────────────────────────────
 
   /**
    * Get InventoryService instance.
@@ -59,7 +57,6 @@ var InventoryBatchService = (function () {
     return typeof InventoryService !== 'undefined' ? InventoryService : null;
   }
 
-  // ── Validation Helpers ─────────────────────────────────
 
   /**
    * Generate a unique batch ID.
@@ -148,7 +145,6 @@ var InventoryBatchService = (function () {
     return { valid: true };
   }
 
-  // ── Core CRUD APIs ─────────────────────────────────────
 
   /**
    * Create a new inventory batch.
@@ -408,7 +404,6 @@ var InventoryBatchService = (function () {
     return DBAdapter.query(COLLECTION, {});
   }
 
-  // ── Public API ────────────────────────────────────────
 
   return {
     // CRUD APIs

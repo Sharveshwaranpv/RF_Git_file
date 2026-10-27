@@ -22,14 +22,12 @@
 var DuplicateResolutionService = (function () {
   'use strict';
 
-  // ── Resolution Action Constants ────────────────────────
   var RESOLUTION_ACTIONS = {
     MERGE_DUPLICATES: 'MERGE_DUPLICATES',
     KEEP_SEPARATE: 'KEEP_SEPARATE',
     IGNORE_GROUP: 'IGNORE_GROUP'
   };
 
-  // ── Resolution Status Constants ────────────────────────
   var RESOLUTION_STATUS = {
     PENDING: 'Pending',
     COMPLETED: 'Completed',
@@ -52,7 +50,6 @@ var DuplicateResolutionService = (function () {
     return String(val);
   }
 
-  // ── Review Queue Integration ───────────────────────────
 
   /**
    * Get a review item by ID from the ReviewQueueService.
@@ -70,7 +67,6 @@ var DuplicateResolutionService = (function () {
     return ReviewQueueService.updateReviewStatus(reviewItemId, status, opts);
   }
 
-  // ── Database Commit Engine Integration ──────────────────
 
   /**
    * Commit a product through the Database Commit Engine.
@@ -143,7 +139,6 @@ var DuplicateResolutionService = (function () {
     };
   }
 
-  // ── Merge Logic ────────────────────────────────────────
 
   /**
    * Merge multiple product records into a single product.
@@ -183,7 +178,6 @@ var DuplicateResolutionService = (function () {
     return merged;
   }
 
-  // ── Resolution Actions ─────────────────────────────────
 
   /**
    * Merge all selected duplicate records into a single Product.
@@ -409,7 +403,6 @@ var DuplicateResolutionService = (function () {
     });
   }
 
-  // ── Resolution Result Builder ──────────────────────────
 
   /**
    * Build a structured resolution result.
@@ -427,7 +420,6 @@ var DuplicateResolutionService = (function () {
     };
   }
 
-  // ── Main Resolution API ────────────────────────────────
 
   /**
    * Resolve a duplicate group with the specified action.

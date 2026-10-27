@@ -20,9 +20,7 @@
 var DatasetAnalysisEngine = (function () {
   'use strict';
 
-  // ─────────────────────────────────────────────
   // Normalization helpers
-  // ─────────────────────────────────────────────
 
   /**
    * Normalize a cell value for storage.
@@ -57,9 +55,7 @@ var DatasetAnalysisEngine = (function () {
     return letter;
   }
 
-  // ─────────────────────────────────────────────
   // Sheet helpers
-  // ─────────────────────────────────────────────
 
   /**
    * Extract all rows from a SheetJS worksheet as arrays of cell values.
@@ -80,9 +76,7 @@ var DatasetAnalysisEngine = (function () {
     return rows;
   }
 
-  // ─────────────────────────────────────────────
   // Column resolution
-  // ─────────────────────────────────────────────
 
   /**
    * Build a map of column index → StorePilot field key from the mapping.
@@ -126,9 +120,7 @@ var DatasetAnalysisEngine = (function () {
     return columnMap;
   }
 
-  // ─────────────────────────────────────────────
   // Invalid row detection
-  // ─────────────────────────────────────────────
 
   /**
    * Build a set of 1-based row numbers that have type validation errors.
@@ -145,9 +137,7 @@ var DatasetAnalysisEngine = (function () {
     return set;
   }
 
-  // ─────────────────────────────────────────────
   // Dataset builder
-  // ─────────────────────────────────────────────
 
   /**
    * Build the in-memory dataset from a validated worksheet.
@@ -256,9 +246,7 @@ var DatasetAnalysisEngine = (function () {
     };
   }
 
-  // ─────────────────────────────────────────────
   // Public interface
-  // ─────────────────────────────────────────────
 
   return {
     buildDataset: buildDataset,

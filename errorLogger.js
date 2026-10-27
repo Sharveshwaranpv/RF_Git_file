@@ -14,10 +14,8 @@ const ErrorLogger = (function () {
   var _buffer = [];
   var _MAX_BUFFER = 500;
 
-  // ── LOGMANAGER REFERENCE ──────────────────────────────────
   var _logManager = null;
 
-  // ── SEVERITY LEVELS ───────────────────────────────────────
   var SEVERITY = {
     INFO:     'info',
     WARNING:  'warning',
@@ -33,7 +31,6 @@ const ErrorLogger = (function () {
     critical: 'error'
   };
 
-  // ── INTERNAL HELPERS ──────────────────────────────────────
 
   function _timestamp() {
     return new Date().toISOString();
@@ -89,7 +86,6 @@ const ErrorLogger = (function () {
     return parts.join('\n');
   }
 
-  // ── TRANSPORT ─────────────────────────────────────────────
   // Outputs to console. LogManager handles persistence separately.
   function _transport(entry) {
     try {
@@ -118,7 +114,6 @@ const ErrorLogger = (function () {
     }
   }
 
-  // ── LOGMANAGER REGISTRATION ───────────────────────────────
 
   function setLogManager(manager) {
     _logManager = manager;
@@ -132,7 +127,6 @@ const ErrorLogger = (function () {
     }
   }
 
-  // ── PUBLIC API ────────────────────────────────────────────
 
   function info(message, context) {
     _record(_buildEntry(SEVERITY.INFO, message, context));
@@ -160,10 +154,10 @@ const ErrorLogger = (function () {
     if (_logManager) _logManager.clearErrorLogs();
   }
 
-  // ── PUBLIC INTERFACE ──────────────────────────────────────
   return {
     info:        info,
     warn:        warn,
+    warning:     warn,
     error:       error,
     critical:    critical,
     getLogs:     getLogs,

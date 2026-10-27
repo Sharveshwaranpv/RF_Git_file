@@ -1,13 +1,14 @@
 // ============================================================
 //  STORESERVICE.JS  —  Store Identity Service (ADR-001 §6 / ADR-002)
-//  Every document belongs to a store: stores/{storeId}/...
 //  storeId is immutable; storeCode is the human-readable
 //  PPP-XXXX identifier. Owner of the first store in a fresh
 //  install becomes the primary Owner (ADR-001 §3).
+//  Implemented layout (Phase 17/21): flat top-level 'stores'
+//  collection keyed by storeId, plus a flat 'store_codes'
+//  collection keyed by code.
 //
-//  Phase 1: inert data layer — seeds the default store and
-//  provides code generation. AuthService still owns role
-//  resolution until Phase 2.
+//  Phase 19: seeds/creates stores and generates unique codes.
+//  Store selection and role resolution are wired in app.js.
 // ============================================================
 
 const StoreService = (function () {
@@ -34,16 +35,19 @@ const StoreService = (function () {
     return 'str_' + Math.random().toString(36).substr(2, 9);
   }
 
-  // ── STORE CODE ─────────────────────────────────────────
 
   function _normalizePrefix(prefix) {
     return String(prefix || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
   }
 
   function generateStoreCode(prefix, suffixLength) {
-    const code = _buildCode(prefix, suffixLength || _SUFFIX_LENGTH);
+    const length = suffixLength || _SUFFIX_LENGTH;
+    let code = _buildCode(prefix, length);
     let guard = 0;
+    // Collision guard: a generated code that already exists is re-rolled
+    // (fresh suffix), not returned as-is. Bounded by _MAX_COLLISION_GUARD.
     while (DBAdapter.read(CODES_COLLECTION, code) && guard < _MAX_COLLISION_GUARD) {
+      code = _buildCode(prefix, length);
       guard++;
     }
     return code;
@@ -63,7 +67,6 @@ const StoreService = (function () {
     });
   }
 
-  // ── READ ───────────────────────────────────────────────
 
   function getStore(storeId) {
     if (!storeId) return null;
@@ -74,7 +77,6 @@ const StoreService = (function () {
     return DBAdapter.query(COLLECTION, {}) || [];
   }
 
-  // ── WRITE ──────────────────────────────────────────────
 
   function createStore({ id, code, name, ownerUid, currency, currencySymbol }) {
     if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) return null;
@@ -124,7 +126,6 @@ const StoreService = (function () {
     return store;
   }
 
-  // ── PUBLIC API ─────────────────────────────────────────
   return {
     DEFAULT_STORE_ID,
     COLLECTION,

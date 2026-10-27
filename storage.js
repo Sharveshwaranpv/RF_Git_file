@@ -21,7 +21,6 @@ function _isReadOnly() {
 }
 
 const storage = {
-  // ── Load All Data ─────────────────────────────────────────
 
   loadAll() {
     try {
@@ -115,7 +114,6 @@ const storage = {
     return this.saveAll(all);
   },
 
-  // ── Helpers ─────────────────────────────────────────────
 
   clearAll() {
     if (_isReadOnly()) return;

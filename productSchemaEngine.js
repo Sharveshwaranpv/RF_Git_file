@@ -33,7 +33,6 @@ var ProductSchemaEngine = (function () {
    *   description   — Purpose of the field
    */
   var PRODUCT_SCHEMA = [
-    // ── Identity ──────────────────────────────────────
     {
       fieldKey: 'productName',
       displayName: 'Product Name',
@@ -98,7 +97,6 @@ var ProductSchemaEngine = (function () {
       description: 'Product barcode (UPC, EAN, or custom).'
     },
 
-    // ── Pricing ───────────────────────────────────────
     {
       fieldKey: 'purchasePrice',
       displayName: 'Purchase Price',
@@ -127,7 +125,6 @@ var ProductSchemaEngine = (function () {
       description: 'Maximum retail price (manufacturer suggested).'
     },
 
-    // ── Stock ─────────────────────────────────────────
     {
       fieldKey: 'currentStock',
       displayName: 'Current Stock',
@@ -147,7 +144,6 @@ var ProductSchemaEngine = (function () {
       description: 'Reorder threshold — triggers restock alert.'
     },
 
-    // ── Units ─────────────────────────────────────────
     {
       fieldKey: 'baseUnit',
       displayName: 'Base Unit',
@@ -167,7 +163,6 @@ var ProductSchemaEngine = (function () {
       description: 'Unit presented to customers at point of sale.'
     },
 
-    // ── Location ──────────────────────────────────────
     {
       fieldKey: 'rack',
       displayName: 'Rack',
@@ -196,7 +191,6 @@ var ProductSchemaEngine = (function () {
       description: 'Column position within the rack.'
     },
 
-    // ── Status & Metadata ─────────────────────────────
     {
       fieldKey: 'status',
       displayName: 'Status',
@@ -241,7 +235,6 @@ var ProductSchemaEngine = (function () {
     }
   })();
 
-  // ── Public API ───────────────────────────────────────
 
   /**
    * Return the full product schema (read-only copy).
@@ -332,7 +325,6 @@ var ProductSchemaEngine = (function () {
     return PRODUCT_SCHEMA.length;
   }
 
-  // ── Helpers ──────────────────────────────────────────
 
   function _clone(obj) {
     var copy = {};
@@ -344,7 +336,6 @@ var ProductSchemaEngine = (function () {
     return copy;
   }
 
-  // ── Interface ────────────────────────────────────────
 
   return {
     getProductSchema: getProductSchema,

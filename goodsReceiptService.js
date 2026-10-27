@@ -31,7 +31,6 @@
 const GoodsReceiptService = (function () {
   'use strict';
 
-  // ── Constants ─────────────────────────────────────────
 
   var COLLECTION = 'goods_receipts';
   var GR_PREFIX = 'GR';
@@ -40,7 +39,6 @@ const GoodsReceiptService = (function () {
 
   var RECEIVABLE_STATUSES = ['ordered', 'partially_received'];
 
-  // ── Service Access ─────────────────────────────────────
 
   function _getPurchaseService() {
     return typeof PurchaseService !== 'undefined' ? PurchaseService : null;
@@ -82,7 +80,6 @@ const GoodsReceiptService = (function () {
     return typeof ErrorLogger !== 'undefined' ? ErrorLogger : null;
   }
 
-  // ── Helpers ───────────────────────────────────────────
 
   function _generateId() {
     return 'gr_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
@@ -192,7 +189,6 @@ const GoodsReceiptService = (function () {
     });
   }
 
-  // ── Receipt Numbering ─────────────────────────────────
 
   function _getCurrentYear() {
     return new Date().getFullYear().toString();
@@ -280,7 +276,6 @@ const GoodsReceiptService = (function () {
     return _buildNumber(year, sequence);
   }
 
-  // ── Validation ────────────────────────────────────────
 
   /**
    * Validate that a purchase is in a receivable state.
@@ -389,7 +384,6 @@ const GoodsReceiptService = (function () {
     return { status: status, allReceived: allReceived, anyReceived: anyReceived };
   }
 
-  // ── Inventory Updates ─────────────────────────────────
 
   /**
    * Ensure an inventory record exists for a product.
@@ -484,7 +478,6 @@ const GoodsReceiptService = (function () {
     });
   }
 
-  // ── Audit ─────────────────────────────────────────────
 
   /**
    * Audit a stock movement for a received item.
@@ -535,7 +528,6 @@ const GoodsReceiptService = (function () {
     });
   }
 
-  // ── Receipt Persistence ───────────────────────────────
 
   /**
    * Create a Goods Receipt record.
@@ -591,7 +583,6 @@ const GoodsReceiptService = (function () {
     return DBAdapter.write(COLLECTION, receipt.id, receipt);
   }
 
-  // ── Read APIs ─────────────────────────────────────────
 
   /**
    * Get a receipt by ID.
@@ -660,7 +651,6 @@ const GoodsReceiptService = (function () {
     return results;
   }
 
-  // ── Status Application ────────────────────────────────
 
   /**
    * Apply a purchase status transition.
@@ -690,7 +680,6 @@ const GoodsReceiptService = (function () {
     return ps.updatePurchase(purchase.id, updateData);
   }
 
-  // ── Main Business Operation ───────────────────────────
 
   /**
    * Receive goods for a purchase order.
@@ -810,7 +799,6 @@ const GoodsReceiptService = (function () {
     };
   }
 
-  // ── Public API ────────────────────────────────────────
 
   return {
     // Numbering

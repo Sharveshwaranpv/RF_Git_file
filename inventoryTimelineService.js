@@ -43,7 +43,6 @@ var InventoryTimelineService = (function () {
 
   var COLLECTION = 'inventory_timeline';
 
-  // ── Helpers ─────────────────────────────────────────────
 
   function _generateId() {
     return 'tl_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
@@ -67,7 +66,6 @@ var InventoryTimelineService = (function () {
     return results.length > 0;
   }
 
-  // ── Record ──────────────────────────────────────────────
 
   /**
    * Record a new immutable inventory timeline entry.
@@ -139,7 +137,6 @@ var InventoryTimelineService = (function () {
     return { success: true, entry: written, duplicate: false };
   }
 
-  // ── Read APIs ───────────────────────────────────────────
 
   /**
    * Get a single timeline entry by ID.
@@ -185,7 +182,6 @@ var InventoryTimelineService = (function () {
     return results;
   }
 
-  // ── Public API ──────────────────────────────────────────
 
   return {
     recordEntry: recordEntry,

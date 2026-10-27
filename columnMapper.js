@@ -103,9 +103,7 @@ var ColumnMapper = (function () {
   var MINIMUM_CONFIDENCE = 30;
   var MIN_HEADER_LENGTH = 3;
 
-  // ─────────────────────────────────────────────
   // Normalization helpers
-  // ─────────────────────────────────────────────
 
   /**
    * Normalize a header value for matching.
@@ -160,9 +158,7 @@ var ColumnMapper = (function () {
     return false;
   }
 
-  // ─────────────────────────────────────────────
   // Matching engine
-  // ─────────────────────────────────────────────
 
   /**
    * Check if a normalized header exactly matches a dictionary term.
@@ -259,9 +255,7 @@ var ColumnMapper = (function () {
     return Math.min(pct, EXACT_MATCH_CONFIDENCE);
   }
 
-  // ─────────────────────────────────────────────
   // Public API
-  // ─────────────────────────────────────────────
 
   /**
    * Map spreadsheet header columns to StorePilot product fields.
@@ -370,9 +364,7 @@ var ColumnMapper = (function () {
     };
   }
 
-  // ─────────────────────────────────────────────
   // Public interface
-  // ─────────────────────────────────────────────
 
   return {
     mapColumns: mapColumns,

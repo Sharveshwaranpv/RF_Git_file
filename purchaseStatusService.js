@@ -25,11 +25,9 @@
 const PurchaseStatusService = (function () {
   'use strict';
 
-  // ── Status Constants ───────────────────────────────────
 
   var STATUS = Schema.PURCHASE_STATUS;
 
-  // ── Allowed Transitions ────────────────────────────────
 
   var ALLOWED_TRANSITIONS = {};
   ALLOWED_TRANSITIONS[STATUS.DRAFT] = [STATUS.PENDING, STATUS.ORDERED, STATUS.CANCELLED];
@@ -40,11 +38,9 @@ const PurchaseStatusService = (function () {
   ALLOWED_TRANSITIONS[STATUS.RECEIVED] = [];
   ALLOWED_TRANSITIONS[STATUS.CANCELLED] = [];
 
-  // ── Final Statuses ─────────────────────────────────────
 
   var FINAL_STATUSES = [STATUS.RECEIVED, STATUS.CANCELLED];
 
-  // ── Service Access ─────────────────────────────────────
 
   function _getPurchaseService() {
     return typeof PurchaseService !== 'undefined' ? PurchaseService : null;
@@ -58,7 +54,6 @@ const PurchaseStatusService = (function () {
     return typeof AuditService !== 'undefined' ? AuditService : null;
   }
 
-  // ── Helpers ───────────────────────────────────────────
 
   /**
    * Validate that a status is a valid purchase status.
@@ -70,7 +65,6 @@ const PurchaseStatusService = (function () {
     return status && ALLOWED_TRANSITIONS.hasOwnProperty(status);
   }
 
-  // ── PUBLIC APIs ────────────────────────────────────────
 
   /**
    * Get the current status of a purchase.
@@ -274,7 +268,6 @@ const PurchaseStatusService = (function () {
     return FINAL_STATUSES.indexOf(status) !== -1;
   }
 
-  // ── Public API ────────────────────────────────────────
 
   return {
     getStatus: getStatus,

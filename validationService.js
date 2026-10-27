@@ -7,7 +7,6 @@
 const ValidationService = (function() {
   'use strict';
 
-  // ── Helpers ──
 
   function ok() { return { valid: true, errors: [] }; }
 
@@ -28,7 +27,6 @@ const ValidationService = (function() {
   function notBlank(v) { return !isBlank(v); }
   function toNum(v) { const n = Number(v); return isNaN(n) ? null : n; }
 
-  // ── Primitive Validators ──
   // Each returns {valid, errors: [{field, message}]}
 
   function required(value, field) {
@@ -173,7 +171,6 @@ const ValidationService = (function() {
     return merge(results);
   }
 
-  // ── Domain Validators ──
 
   /**
    * Lightweight validation for incomplete product imports.
@@ -187,35 +184,51 @@ const ValidationService = (function() {
     return ok();
   }
 
+  /**
+   * Validate the product payload used by ProductService.createProduct/updateProduct
+   * and by the Product Management modal / import pipeline.
+   *
+   * The canonical product contract uses `cat`, `sellingPrice` and `currentStock`;
+   * legacy aliases (`category`, `price`, `stock`) and the internal `_cat` field are
+   * accepted so updates that merge onto an existing product also validate.
+   *
+   * Only `name` and `sellingPrice` are hard-required: the import pipeline classifies
+   * a row as READY_TO_IMPORT on exactly those two fields (MissingDataClassifier /
+   * RequiredColumnValidator), and ProductService defaults the rest (category ->
+   * 'Hardware', currentStock -> 0). Category and stock are validated when provided.
+   */
   function validateProduct(data) {
-    return validateAll([
+    if (!data || typeof data !== 'object') {
+      return fail('product', 'Product data is required');
+    }
+    const category = data.cat !== undefined ? data.cat
+      : (data.category !== undefined ? data.category : data._cat);
+    const price = data.sellingPrice !== undefined ? data.sellingPrice : data.price;
+    const stock = data.currentStock !== undefined ? data.currentStock : data.stock;
+
+    const validations = [
       { field: 'name', value: data.name, rules: [
         { fn: required }, { fn: minLength, args: [2] }, { fn: maxLength, args: [100] }
       ]},
-      { field: 'sku', value: data.sku, rules: [
-        { fn: required }, { fn: minLength, args: [3] }, { fn: maxLength, args: [30] }, { fn: noSpaces }
-      ]},
-      { field: 'category', value: data.category, rules: [{ fn: required }] },
-      { field: 'rack', value: data.rack, rules: [
-        { fn: required }, { fn: maxLength, args: [10] }, { fn: noSpaces }
-      ]},
-      { field: 'row', value: data.row, rules: [
-        { fn: required }, { fn: isInteger }, { fn: isPositive }
-      ]},
-      { field: 'col', value: data.col, rules: [
-        { fn: required }, { fn: isInteger }, { fn: isPositive }
-      ]},
-      { field: 'unit', value: data.unit, rules: [
-        { fn: required },
-        { fn: isEnum, args: [['pcs','kg','g','lb','oz','m','cm','mm','ft','in','l','ml','gal','sqft']] }
-      ]},
-      { field: 'price', value: data.price, rules: [{ fn: required }, { fn: isPositive }] },
-      { field: 'stock', value: data.stock, rules: [{ fn: required }, { fn: nonNegative }] },
+      { field: 'cat', value: category, rules: [{ fn: maxLength, args: [100] }] },
+      { field: 'brand', value: data.brand, rules: [{ fn: maxLength, args: [100] }] },
+      { field: 'sellingPrice', value: price, rules: [{ fn: required }, { fn: nonNegative }] },
+      { field: 'purchasePrice', value: data.purchasePrice, rules: [{ fn: nonNegative }] },
+      { field: 'currentStock', value: stock, rules: [{ fn: nonNegative }] },
+      { field: 'minStock', value: data.minStock, rules: [{ fn: nonNegative }] },
+      { field: 'gst', value: data.gst, rules: [{ fn: isInRange, args: [0, 28] }] },
+      { field: 'rack', value: data.rack, rules: [{ fn: maxLength, args: [10] }] },
+      { field: 'col', value: data.col, rules: [{ fn: maxLength, args: [10] }] },
+      { field: 'sku', value: data.sku, rules: [{ fn: maxLength, args: [30] }] },
       { field: 'lowStockThreshold', value: data.lowStockThreshold, rules: [{ fn: nonNegative }] },
       { field: 'reorderQty', value: data.reorderQty, rules: [{ fn: nonNegative }] },
       { field: 'minLevel', value: data.minLevel, rules: [{ fn: nonNegative }] },
-      { field: 'maxLevel', value: data.maxLevel, rules: [{ fn: nonNegative }] },
-    ]);
+      { field: 'maxLevel', value: data.maxLevel, rules: [{ fn: nonNegative }] }
+    ];
+    if (data.row !== undefined && data.row !== null && data.row !== '') {
+      validations.push({ field: 'row', value: data.row, rules: [{ fn: isInteger }, { fn: isPositive }] });
+    }
+    return validateAll(validations);
   }
 
   function validateOrder(data) {
@@ -298,7 +311,6 @@ const ValidationService = (function() {
     ]);
   }
 
-  // ── Public API ──
 
   return {
     // Primitive validators

@@ -6,19 +6,18 @@
 //
 //  Phase 2: Firestore async methods added for Firebase migration.
 //  Existing sync API is UNCHANGED — no service-layer code breaks.
-//  Firestore is a read/write overlay; localStorage remains the source
-//  of truth until Firestore is fully verified and enabled.
+//  Phase 17: for the identity domain Firestore is the source of
+//  truth; localStorage remains a cache/offline fallback. Other
+//  domains still treat localStorage as the source of truth.
 // ============================================================
 
 const DBAdapter = (function () {
-  // ── CONFIG ────────────────────────────────────────────────
   const STORAGE_PREFIX = 'rackfinder_v3_';
 
   // Firestore state (set by FirebaseConfig.init)
   let _firestoreAvailable = false;
   let _db = null;
 
-  // ── FIRESTORE SETUP ─────────────────────────────────────
 
   function connectFirestore(firestoreInstance) {
     _db = firestoreInstance;
@@ -40,6 +39,25 @@ const DBAdapter = (function () {
   const META_COLLECTIONS = new Set(['error', 'audit']);
   let _readOnlyWarned = false;
 
+  // Optional bridge attached by FirestoreSyncService. Successful local
+  // writes/removes are mirrored to Firestore (fire-and-forget, swallowed)
+  // so Firestore stays authoritative. Absent/offline → inert no-op.
+  let _syncBridge = null;
+
+  function setSyncBridge(bridge) {
+    _syncBridge = bridge || null;
+  }
+
+  function _emitWriteBridge(collection, id, data) {
+    if (!_syncBridge || typeof _syncBridge.write !== 'function') return;
+    try { _syncBridge.write(collection, id, data); } catch (e) { /* non-fatal */ }
+  }
+
+  function _emitRemoveBridge(collection, id) {
+    if (!_syncBridge || typeof _syncBridge.remove !== 'function') return;
+    try { _syncBridge.remove(collection, id); } catch (e) { /* non-fatal */ }
+  }
+
   function _isReadOnly() {
     return typeof AuthService !== 'undefined' &&
       typeof AuthService.isReadOnly === 'function' &&
@@ -56,7 +74,6 @@ const DBAdapter = (function () {
     return true;
   }
 
-  // ── INTERNAL HELPERS ──────────────────────────────────────
 
   function _key(path) {
     return STORAGE_PREFIX + path.replace(/\//g, '_');
@@ -150,7 +167,29 @@ const DBAdapter = (function () {
     }
 
     _setAll(collection, all);
-    return idx >= 0 ? all[idx] : doc;
+    const saved = idx >= 0 ? all[idx] : doc;
+    _emitWriteBridge(collection, id, saved);
+    return saved;
+  }
+
+  // Upsert a document while preserving its stored timestamps (createdAt /
+  // updatedAt are kept unless the caller supplies them). Used by identity
+  // reconciliation so canonicalization never rewrites audit history. Mirrors
+  // to Firestore through the write-through bridge, like write().
+  function upsertPreserve(collection, doc) {
+    if (_deniedReadOnly(collection)) return null;
+    if (!doc || !doc.id) return null;
+    const all = _getAll(collection);
+    const idx = all.findIndex(d => d.id === doc.id);
+    if (idx >= 0) {
+      all[idx] = Object.assign({}, all[idx], doc);
+    } else {
+      all.push(Object.assign({}, doc));
+    }
+    _setAll(collection, all);
+    const saved = idx >= 0 ? all[idx] : doc;
+    _emitWriteBridge(collection, doc.id, saved);
+    return saved;
   }
 
   function remove(collection, id) {
@@ -159,6 +198,7 @@ const DBAdapter = (function () {
     const filtered = all.filter(doc => doc.id !== id);
     if (filtered.length === all.length) return false;
     _setAll(collection, filtered);
+    _emitRemoveBridge(collection, id);
     return true;
   }
 
@@ -197,13 +237,11 @@ const DBAdapter = (function () {
     keys.forEach(k => localStorage.removeItem(k));
   }
 
-  // ── NESTED FIELD ACCESSOR ─────────────────────────────────
 
   function _getField(obj, field) {
     return field.split('.').reduce((o, k) => (o && o[k] !== undefined ? o[k] : undefined), obj);
   }
 
-  // ── FIRESTORE ASYNC OPERATIONS (Phase 2) ────────────────
   // These methods return Promises. They do NOT replace the sync
   // methods above — they are used for initial data load and
   // periodic sync. localStorage remains the fallback.
@@ -292,12 +330,12 @@ const DBAdapter = (function () {
     return { localCount: localDocs.length, firestoreCount };
   }
 
-  // ── PUBLIC API ────────────────────────────────────────────
   return {
     // Sync (localStorage — always works)
     read,
     query,
     write,
+    upsertPreserve,
     remove,
     batchWrite,
     seed,
@@ -311,5 +349,8 @@ const DBAdapter = (function () {
     writeToFirestore,
     seedCollectionToFirestore,
     migrateCollectionToFirestore,
+
+    // Firestore write-through bridge (Phase 17)
+    setSyncBridge,
   };
 })();

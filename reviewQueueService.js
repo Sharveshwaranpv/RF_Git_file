@@ -26,7 +26,6 @@
 var ReviewQueueService = (function () {
   'use strict';
 
-  // ── Review Type Constants ──────────────────────────────
   var REVIEW_TYPES = {
     DUPLICATE: 'Duplicate',
     EXISTING_PRODUCT_CONFLICT: 'Existing Product Conflict',
@@ -35,14 +34,12 @@ var ReviewQueueService = (function () {
     CUSTOM: 'Custom'
   };
 
-  // ── Review Status Constants ────────────────────────────
   var REVIEW_STATUS = {
     PENDING: 'Pending',
     RESOLVED: 'Resolved',
     IGNORED: 'Ignored'
   };
 
-  // ── Storage ────────────────────────────────────────────
   var STORAGE_KEY = 'rackfinder_review_queue';
   var _items = [];
   var _nextId = 1;
@@ -102,7 +99,6 @@ var ReviewQueueService = (function () {
     }
   }
 
-  // ── Queue Item Factory ─────────────────────────────────
 
   /**
    * Create a review queue item.
@@ -132,7 +128,6 @@ var ReviewQueueService = (function () {
     };
   }
 
-  // ── Queue Operations ───────────────────────────────────
 
   /**
    * Create a new Review Queue for an import batch.

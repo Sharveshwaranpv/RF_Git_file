@@ -2,12 +2,16 @@
 //  MEMBERSHIPSERVICE.JS  —  Store Membership Service (ADR-001 §4)
 //  A user's role is per-store, never global:
 //    localStorage : collection 'memberships'
-//    Firestore    : stores/{storeId}/memberships/{uid}
+//    Firestore    : flat 'memberships' collection, document keyed
+//                   by the composite id `storeId + '__' + uid`
 //  Exactly one primary Owner per store; last-owner protection
 //  is enforced here, at the service layer.
 //
-//  Phase 1: inert data layer. AuthService still owns role
-//  resolution for the running session until Phase 2 wires it here.
+//  Phase 19: memberships are authoritative for the running
+//  session role (Firestore source of truth; localStorage cache).
+//  Phase 21: membership uids are canonical Firebase Authentication
+//  UIDs after reconcileIdentity(); membershipId(_id) is exported as
+//  the single key-construction helper.
 // ============================================================
 
 const MembershipService = (function () {
@@ -32,7 +36,6 @@ const MembershipService = (function () {
     return ROLES[String(role).toUpperCase()] || role;
   }
 
-  // ── READ ────────────────────────────────────────────────
 
   function getMembership(storeId, uid) {
     if (!storeId || !uid) return null;
@@ -59,11 +62,6 @@ const MembershipService = (function () {
       .filter(m => m.role === ROLES.OWNER && m.isActive !== false).length;
   }
 
-  function getPrimaryOwnerUid(storeId) {
-    const store = DBAdapter.read('stores', storeId);
-    return (store && store.primaryOwnerUid) || null;
-  }
-
   function isOwner(storeId, uid) {
     return getActiveRole(storeId, uid) === ROLES.OWNER;
   }
@@ -73,7 +71,6 @@ const MembershipService = (function () {
     return role === ROLES.OWNER || role === ROLES.ADMIN;
   }
 
-  // ── WRITE ───────────────────────────────────────────────
 
   function ensureMembership(storeId, uid, role) {
     if (!storeId || !uid) return null;
@@ -126,15 +123,14 @@ const MembershipService = (function () {
     return DBAdapter.remove(COLLECTION, membership.id);
   }
 
-  // ── PUBLIC API ──────────────────────────────────────────
   return {
     ROLES,
+    membershipId: _id,
     getMembership,
     getMembershipsForStore,
     getMembershipsForUser,
     getActiveRole,
     getOwnerCount,
-    getPrimaryOwnerUid,
     isOwner,
     isAdminOrHigher,
     ensureMembership,

@@ -23,7 +23,6 @@
 var ImportHistoryService = (function () {
   'use strict';
 
-  // ── Storage ────────────────────────────────────────────
   var STORAGE_KEY = 'rackfinder_import_history';
   var _records = [];
   var _nextId = 1;
@@ -81,7 +80,6 @@ var ImportHistoryService = (function () {
     }
   }
 
-  // ── History Record Factory ─────────────────────────────
 
   /**
    * Create a history record.
@@ -133,7 +131,6 @@ var ImportHistoryService = (function () {
     return { ...record };
   }
 
-  // ── Query APIs ─────────────────────────────────────────
 
   /**
    * Get all history records, sorted by importedAt (newest first).
@@ -212,7 +209,6 @@ var ImportHistoryService = (function () {
       .map(function (record) { return { ...record }; });
   }
 
-  // ── Delete APIs ────────────────────────────────────────
 
   /**
    * Delete a single history record.
@@ -247,7 +243,6 @@ var ImportHistoryService = (function () {
     return count;
   }
 
-  // ── Statistics ─────────────────────────────────────────
 
   /**
    * Get history statistics.
@@ -283,7 +278,6 @@ var ImportHistoryService = (function () {
     };
   }
 
-  // ── Helper Functions ───────────────────────────────────
 
   /**
    * Safely extract a numeric value, defaulting to 0.

@@ -22,7 +22,6 @@
 var InventoryStatusService = (function () {
   'use strict';
 
-  // ── Status Constants ───────────────────────────────────
   var STATUS = {
     OUT_OF_STOCK: 'OUT_OF_STOCK',
     LOW_STOCK: 'LOW_STOCK',
@@ -30,7 +29,6 @@ var InventoryStatusService = (function () {
     IN_STOCK: 'IN_STOCK'
   };
 
-  // ── Service Access ─────────────────────────────────────
 
   /**
    * Get InventoryService instance.
@@ -39,7 +37,6 @@ var InventoryStatusService = (function () {
     return typeof InventoryService !== 'undefined' ? InventoryService : null;
   }
 
-  // ── Status Calculation ─────────────────────────────────
 
   /**
    * Calculate inventory status for a single inventory record.
@@ -111,7 +108,6 @@ var InventoryStatusService = (function () {
     return results;
   }
 
-  // ── Status Check APIs ──────────────────────────────────
 
   /**
    * Check if inventory is low stock.
@@ -153,7 +149,6 @@ var InventoryStatusService = (function () {
     return calculateStatus(inventory) === STATUS.IN_STOCK;
   }
 
-  // ── Bulk Status APIs ───────────────────────────────────
 
   /**
    * Get all inventory records with a specific status.
@@ -204,7 +199,6 @@ var InventoryStatusService = (function () {
     return getInventoryByStatus(STATUS.IN_STOCK);
   }
 
-  // ── Status Summary ─────────────────────────────────────
 
   /**
    * Get a summary of inventory statuses.
@@ -232,7 +226,6 @@ var InventoryStatusService = (function () {
     return summary;
   }
 
-  // ── Public API ────────────────────────────────────────
 
   return {
     // Constants

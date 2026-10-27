@@ -6,12 +6,10 @@
 // ============================================================
 
 const FirebaseConfig = (() => {
-  // ── FIREBASE CONFIG ──────────────────────────────────────
   // Values loaded from APP_CONFIG.firebase (config.js).
   // Copy config.example.js → config.js and fill in real values.
   const config = (typeof APP_CONFIG !== 'undefined' && APP_CONFIG.firebase) || {};
 
-  // ── INITIALIZATION ────────────────────────────────────────
   let _app = null;
   let _db = null;
   let _initialized = false;

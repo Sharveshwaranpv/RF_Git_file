@@ -1,10 +1,12 @@
 // ============================================================
-//  APP.JS  —  Application Orchestrator (Phase 2.1)
-//  Added: Sidebar navigation, fixed "All" category behavior,
-//         temporary rack locations, mobile responsive sidebar.
+//  APP.JS  —  Application Orchestrator
+//  Initializes services, owns the authentication lifecycle
+//  (routing by membership: onboarding / store entry / multi-store
+//  switcher), the session's active store, legacy-access migration,
+//  and the Phase 15/16 onboarding + store-switching presentation.
+//  Firebase/Firestore boot and identity routing stay in this file.
 // ============================================================
 
-// ── STATE ─────────────────────────────────────────────────
 let selectedProduct = null;
 let currentView = 'productSearchView';
 let productSearchQuery = '';
@@ -80,7 +82,6 @@ let pendingCustomerDetailsAction = null; // 'pickingList' | 'pdf' | null
 // Walk-in anonymous customer counter (roman numerals, resets daily)
 let walkInCounter = { date: '', count: 0 };
 
-// ── SIDEBAR ───────────────────────────────────────────────
 
 function toggleSidebar() {
   const sidebar = document.getElementById('sidebar');
@@ -123,6 +124,10 @@ function updateSidebarActiveState() {
   const navPurchases = document.getElementById('sidebarPurchases');
   if (navPurchases) {
     navPurchases.classList.toggle('active', currentView === 'purchasesDashboardView' || currentView === 'purchaseOrderDetailsView' || currentView === 'supplierDetailsView' || currentView === 'goodsReceiptDetailsView');
+  }
+  const navUsers = document.getElementById('sidebarManageUsers');
+  if (navUsers) {
+    navUsers.classList.toggle('active', currentView === 'userManagementView');
   }
 
   // Update category items structure
@@ -205,7 +210,6 @@ window.showProductSearchAll = function () {
 };
 
 
-// ── BOOT ──────────────────────────────────────────────────
 
 function initServices() {
   // Phase 1: ProductService auto-initializes from database.js
@@ -217,6 +221,24 @@ function initServices() {
     const connected = FirebaseConfig.init();
     if (connected && typeof DBAdapter !== 'undefined') {
       DBAdapter.connectFirestore(FirebaseConfig.getDb());
+    }
+
+    // Phase 17: production Firestore migration for the identity domain.
+    // Idempotent one-time backfill of legacy local data + write-through
+    // bridge. Graceful no-op when Firebase is unavailable (offline/e2e).
+    if (typeof FirestoreSyncService !== 'undefined') {
+      if (connected && typeof FirebaseConfig.getDb === 'function') {
+        FirestoreSyncService.connect(FirebaseConfig.getDb());
+      }
+      FirestoreSyncService.attachToDB(DBAdapter);
+      if (FirestoreSyncService.isConnected()) {
+        FirestoreSyncService.migrate();
+        // Phase 21: Firestore source-of-truth hydration + identity
+        // reconciliation happen on the real Firebase auth path (AuthService
+        // defers the routing listeners until ensureSourceOfTruth() completes),
+        // not at boot — boot-time hydration would clobber offline/e2e local
+        // fixtures while no authenticated identity is known yet.
+      }
     }
   }
 
@@ -249,6 +271,20 @@ document.addEventListener('DOMContentLoaded', () => {
         console.log('[StorePilot] Products loaded from Firestore — UI refreshed');
         // Re-render current view to reflect Firestore data
         if (typeof renderProductSearchResults === 'function') renderProductSearchResults();
+        // If Quick Edit is already open on the pre-Firestore (local-cache)
+        // snapshot, reload it against the full Firestore-backed dataset so
+        // the sheet does not sit on a truncated row set / short scroll area.
+        try {
+          if (window.QuickEditSheet && typeof window.QuickEditSheet.isOpen === 'function' &&
+              window.QuickEditSheet.isOpen() && window.QuickEditSheet.af &&
+              typeof window.QuickEditSheet.af.loadProducts === 'function' &&
+              typeof window.QuickEditSheet.af.renderRows === 'function') {
+            window.QuickEditSheet.af.loadProducts();
+            window.QuickEditSheet.af.renderRows(true);
+            console.log('[StorePilot] Quick Edit reloaded from Firestore (' +
+              (ProductService.getAllProducts ? ProductService.getAllProducts().length : '?') + ' products)');
+          }
+        } catch (e) { /* not fatal */ }
       }
     }).catch(() => {});
   }
@@ -340,7 +376,6 @@ document.addEventListener('DOMContentLoaded', () => {
   showProductSearch();
   initLocationToggle();
 
-  // ── AUTH INITIALIZATION ──────────────────────────────────
   if (typeof AuthService !== 'undefined') {
     AuthService.init();
     AuthService.onAuthStateChanged(_onAuthStateChanged);
@@ -350,6 +385,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (demoSection) {
       demoSection.style.display = AuthService.isDemoModeEnabled() ? '' : 'none';
     }
+  }
+
+  // Runs after auth init so read-only/demo rules are known. Validates the
+  // identity collections and applies only deterministic, safe repairs.
+  if (typeof IdentityIntegrityService !== 'undefined') {
+    try {
+      IdentityIntegrityService.runIntegrityCheck({ repair: true });
+    } catch (e) { /* integrity layer must never break boot */ }
   }
 
   console.log('[StorePilot] Phase 2.1 initialized. Active orders:', OrderManager.getAllOrders().length,
@@ -375,16 +418,20 @@ window._isPageDirty = function() {
   if (isPmModalOpen && pmFormDirty) {
     return true;
   }
+  if (window.QuickEditSheet && typeof window.QuickEditSheet.hasUnsavedChanges === 'function' && window.QuickEditSheet.hasUnsavedChanges()) {
+    return true;
+  }
   return false;
 };
 
 window._resetPageDirty = function() {
   pmFormDirty = false;
+  if (window.QuickEditSheet && typeof window.QuickEditSheet.confirmDiscard === 'function') {
+    window.QuickEditSheet.confirmDiscard();
+  }
 };
 
-// ── AUTH STATE MANAGEMENT ─────────────────────────────────
 
-// ── PHASE 3: ONBOARDING ROUTING ───────────────────────────
 // Authenticated routing:
 //   • 0 memberships    → Onboarding (Create / Join)
 //   • 1 membership     → enter that store automatically
@@ -396,9 +443,38 @@ function _getActiveStoreId() {
   return _activeStoreId;
 }
 
+// Phase 16: the active store is persisted so the last opened workspace
+// is restored across refreshes/restarts. Persisted only on explicit user
+// selection (Store Switcher) or store creation — never during automatic
+// single-store routing — so existing routing behavior is unchanged.
+var _STORE_SESSION_KEY = 'storepilot_active_store_id';
+
+function _persistActiveStore(storeId) {
+  try {
+    if (storeId) localStorage.setItem(_STORE_SESSION_KEY, storeId);
+    else localStorage.removeItem(_STORE_SESSION_KEY);
+  } catch (e) { /* storage unavailable — non-fatal */ }
+}
+
+function _restorePersistedActiveStore() {
+  try {
+    return localStorage.getItem(_STORE_SESSION_KEY) || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function _setActiveStoreId(storeId) {
+  _activeStoreId = storeId || null;
+  _persistActiveStore(_activeStoreId);
+}
+
 // Legacy migration safety net: an authenticated non-demo user with a
 // legacy profile (pre-membership era) but no membership yet keeps access
-// to the default store, so current users never lose access.
+// to the default store, so current users never lose access. Phase 19:
+// only profiles that predate the membership era are migrated — accounts
+// created through the registration flow are marked membershipEra and go
+// through onboarding instead of receiving an automatic STAFF membership.
 function _ensureLegacyAccess(user) {
   const memberships = (typeof MembershipService !== 'undefined')
     ? (MembershipService.getMembershipsForUser(user.uid) || []) : [];
@@ -407,11 +483,20 @@ function _ensureLegacyAccess(user) {
 
   const legacy = (typeof AuthService !== 'undefined' && AuthService.getUserProfile)
     ? AuthService.getUserProfile(user.uid) : null;
-  if (legacy) {
+  if (legacy && legacy.membershipEra !== true) {
     const m = MembershipService.ensureMembership(StoreService.DEFAULT_STORE_ID, user.uid, MembershipService.ROLES.STAFF);
     if (m) memberships.push(m);
   }
   return memberships;
+}
+
+// V1 product boundary: ONE ACCOUNT = ONE STORE. Multi-store switching is
+// intentionally disabled for the public V1 release, but the underlying
+// multi-store architecture (routing, Store Switcher, memberships) is fully
+// preserved. Re-enable by setting APP_CONFIG.features.multiStore = true.
+function _isMultiStoreEnabled() {
+  return typeof APP_CONFIG !== 'undefined'
+    && APP_CONFIG.features && APP_CONFIG.features.multiStore === true;
 }
 
 function _resolveStoreRouting(user) {
@@ -429,20 +514,71 @@ function _resolveStoreRouting(user) {
     _activeStoreId = memberships[0].storeId;
     return { target: 'enter', storeId: memberships[0].storeId };
   }
+  // Multiple memberships. When multi-store is enabled (future release),
+  // reopen the last active store whenever the current user still belongs to
+  // it (Phase 16 session restoration), otherwise show the Store Switcher.
+  // For V1 (multi-store disabled), the account is treated as a single store:
+  // enter the last active store if still a member, otherwise the first
+  // membership — the Store Switcher is never shown to normal V1 users.
+  const memberIds = memberships.map(function (m) { return m.storeId; });
+  const lastActive = _restorePersistedActiveStore();
+  if (lastActive && memberIds.indexOf(lastActive) !== -1) {
+    _activeStoreId = lastActive;
+    return { target: 'enter', storeId: lastActive };
+  }
+  if (!_isMultiStoreEnabled()) {
+    _activeStoreId = memberships[0].storeId;
+    return { target: 'enter', storeId: memberships[0].storeId };
+  }
   _activeStoreId = memberships[0].storeId;
-  return { target: 'selector', storeIds: memberships.map(function (m) { return m.storeId; }) };
+  return { target: 'selector', storeIds: memberIds };
 }
 
+// Phase 16 Store Switcher renderer. Presentation only: displays every
+// store the current user belongs to (name, code, role, active indicator,
+// future-ready branch placeholder) via the existing services, highlights
+// the active store, sorts active first then alphabetically, and collects
+// the user's selection. No permission/role/membership/auth logic here.
 function _renderStoreSelector(storeIds) {
   const listEl = document.getElementById('storeSelectorList');
   if (!listEl) return;
+  const user = _obUser();
+  const uid = user && user.uid ? user.uid : null;
+
+  const rows = (storeIds || []).map(function (sid) {
+    let store = null;
+    try { store = StoreService.getStore(sid); } catch (e) { store = null; }
+    let membership = null;
+    try {
+      if (uid) membership = MembershipService.getMembership(sid, uid);
+    } catch (e2) { membership = null; }
+    const name = (store && store.name) || sid;
+    const code = (store && store.code) || '';
+    const role = membership ? String(membership.role || '').toUpperCase() : '';
+    return { sid: sid, name: name, code: code, role: role, active: sid === _activeStoreId };
+  });
+
+  // Active store first, remaining stores alphabetical by name.
+  rows.sort(function (a, b) {
+    if (a.active !== b.active) return a.active ? -1 : 1;
+    return String(a.name).toLowerCase().localeCompare(String(b.name).toLowerCase());
+  });
+
   listEl.innerHTML = '';
-  storeIds.forEach(function (sid) {
-    const store = StoreService.getStore(sid);
-    const row = document.createElement('div');
-    row.setAttribute('data-store-id', sid);
-    row.style.cssText = 'padding:10px 12px; border:1px solid var(--border-md); border-radius:var(--radius-sm); font-size:13px; color:var(--text); background:var(--surface); text-align:center;';
-    row.textContent = ((store && store.name) || sid) + '  ·  ' + ((store && store.code) || '');
+  rows.forEach(function (r) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.setAttribute('data-store-id', r.sid);
+    row.setAttribute('aria-label', 'Open store ' + r.name);
+    row.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:10px; width:100%; padding:12px 14px; border:1px solid ' + (r.active ? 'var(--blue)' : 'var(--border-md)') + '; border-radius:var(--radius-sm); font-size:13px; color:var(--text); background:' + (r.active ? 'rgba(37,99,235,.06)' : 'var(--surface)') + '; cursor:pointer; text-align:left;';
+    row.onclick = function () { window._switchActiveStore(r.sid); };
+    row.innerHTML = '' +
+      '<span style="min-width:0;">' +
+        '<span style="display:block; font-weight:600; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">' + _escHtml(r.name) + '</span>' +
+        '<span style="display:block; font-size:11px; color:var(--text-3); margin-top:2px;">' + _escHtml(r.code) + (r.role ? '  ·  ' + _escHtml(r.role) : '') + '</span>' +
+        '<span style="display:block; font-size:11px; color:var(--text-3); margin-top:1px;">No branches yet</span>' +
+      '</span>' +
+      '<span style="flex:0 0 auto; font-size:10px; font-weight:600; padding:2px 8px; border-radius:999px; color:' + (r.active ? 'var(--blue)' : 'var(--text-3)') + '; background:' + (r.active ? 'rgba(37,99,235,.12)' : 'var(--bg)') + ';">' + (r.active ? 'ACTIVE' : 'OPEN') + '</span>';
     listEl.appendChild(row);
   });
 }
@@ -477,9 +613,10 @@ function _onAuthStateChanged(user) {
     if (mainContent) mainContent.style.display = entered ? '' : 'none';
     if (sidebar) sidebar.style.display = entered ? '' : 'none';
 
-    // Hide admin-only sidebar items for staff
-    const catManageBtn = document.getElementById('sidebarManageCategories');
-    if (catManageBtn) catManageBtn.style.display = (entered && isAdmin) ? '' : 'none';
+    // Phase 15: prepare the onboarding workspace flow when shown.
+    if (target === 'onboarding' && typeof _prepareOnboarding === 'function') {
+      _prepareOnboarding(user);
+    }
 
     // Show user info in sidebar
     const userInfo = document.getElementById('authUserInfo');
@@ -492,8 +629,31 @@ function _onAuthStateChanged(user) {
     if (demoBanner) demoBanner.style.display = isDemo ? '' : 'none';
     if (mainContent) mainContent.style.paddingTop = isDemo ? '36px' : '';
     _applyReadOnlyUI();
-    const importBtn = document.getElementById('sidebarImportCenter');
-    if (importBtn) importBtn.style.display = isDemo ? 'none' : '';
+
+    // User Management is an Owner/Admin area — hide for everyone else.
+    const manageUsersNav = document.getElementById('sidebarManageUsers');
+    if (manageUsersNav) manageUsersNav.style.display = isAdmin ? '' : 'none';
+
+    // Phase 16: the Switch Store action is offered only to multi-store
+    // users. Presentation only — the count comes from MembershipService,
+    // matching the routing above. For V1 (multi-store disabled) the button
+    // is never shown to normal users.
+    const switchStoreBtn = document.getElementById('sidebarSwitchStore');
+    if (switchStoreBtn) {
+      let multiStore = false;
+      if (!isDemo && user && user.uid && _isMultiStoreEnabled()) {
+        try { multiStore = (MembershipService.getMembershipsForUser(user.uid) || []).length > 1; } catch (e2) { multiStore = false; }
+      }
+      switchStoreBtn.style.display = multiStore ? '' : 'none';
+    }
+
+    // Auto-show a pending invitation prompt for invitees (demo and
+    // unauthenticated states are skipped inside). Runs regardless of
+    // routing target so invitees landing on onboarding still see it —
+    // the prompt is an overlay and never changes onboarding/routing.
+    if (!isDemo) {
+      _maybeShowInvitationPrompt(user);
+    }
   } else {
     // Not authenticated — show login, hide app
     if (loginScreen) loginScreen.style.display = 'flex';
@@ -504,8 +664,6 @@ function _onAuthStateChanged(user) {
     if (demoBanner) demoBanner.style.display = 'none';
     if (mainContent) mainContent.style.paddingTop = '';
     _applyReadOnlyUI();
-    const importBtn = document.getElementById('sidebarImportCenter');
-    if (importBtn) importBtn.style.display = '';
     // Close workspace if open
     const ws = document.getElementById('orderWorkspace');
     if (ws) ws.style.display = 'none';
@@ -513,28 +671,284 @@ function _onAuthStateChanged(user) {
   }
 }
 
-window._onboardingCreateStore = function () {
-  const user = typeof AuthService !== 'undefined' ? AuthService.getCurrentUser() : null;
-  if (!user) return;
-  if (AuthService.isDemo()) return;
+// Presentation layer only: collects input, calls the existing services
+// (StoreService / MembershipService / InvitationService), renders
+// results/errors, and re-routes the user. No business, role, membership,
+// invitation, or store-creation logic lives here.
 
-  const store = StoreService.createStore({
-    name: 'My Hardware Store',
-    ownerUid: user.uid
+var _declinedInviteTokens = {};
+
+function _obUser() {
+  return typeof AuthService !== 'undefined' && typeof AuthService.getCurrentUser === 'function'
+    ? AuthService.getCurrentUser() : null;
+}
+
+// Pending invitations for the authenticated email (any store), excluding
+// stores the user already belongs to. Read-only view over
+// InvitationService.getInvitationsForEmail — no invitation logic here.
+function _obPendingInvites(user) {
+  if (!user || !user.email) return [];
+  var invites = [];
+  try {
+    invites = InvitationService.getInvitationsForEmail(String(user.email).toLowerCase()) || [];
+  } catch (e) {
+    invites = [];
+  }
+  return invites.filter(function (inv) {
+    if (!inv || inv.status !== 'pending') return false;
+    if (_declinedInviteTokens[inv.token]) return false;
+    try {
+      if (MembershipService.getMembership(inv.storeId, user.uid)) return false;
+    } catch (e2) { /* treat as no membership */ }
+    return true;
   });
+}
+
+function _prepareOnboarding(user) {
+  var welcome = document.getElementById('onboardingWelcome');
+  var create = document.getElementById('onboardingCreateView');
+  var join = document.getElementById('onboardingJoinView');
+  var guidance = document.getElementById('onboardingGuidance');
+  var notice = document.getElementById('onboardingNotice');
+
+  if (welcome) welcome.style.display = '';
+  if (create) create.style.display = 'none';
+  if (join) join.style.display = 'none';
+  if (notice) { notice.textContent = ''; notice.style.display = 'none'; }
+
+  var pending = _obPendingInvites(user);
+  if (guidance) {
+    if (pending.length) {
+      guidance.textContent = pending.length === 1
+        ? 'You have 1 pending invitation. Accept it to join a store, or create your own store below.'
+        : 'You have ' + pending.length + ' pending invitations. Accept one to join a store, or create your own store below.';
+    } else {
+      guidance.textContent = 'Welcome! Create your first store to get started, or join an existing store with an invitation.';
+    }
+  }
+}
+
+window._onboardingShowCreate = function () {
+  var user = _obUser();
+  if (!user) return;
+  var welcome = document.getElementById('onboardingWelcome');
+  var create = document.getElementById('onboardingCreateView');
+  var join = document.getElementById('onboardingJoinView');
+  var err = document.getElementById('obCreateError');
+  if (welcome) welcome.style.display = 'none';
+  if (join) join.style.display = 'none';
+  if (create) create.style.display = 'block';
+  if (err) err.style.display = 'none';
+  window._onboardingPreviewCode();
+};
+
+window._onboardingShowJoin = function () {
+  var user = _obUser();
+  if (!user) return;
+  var welcome = document.getElementById('onboardingWelcome');
+  var create = document.getElementById('onboardingCreateView');
+  var join = document.getElementById('onboardingJoinView');
+  if (welcome) welcome.style.display = 'none';
+  if (create) create.style.display = 'none';
+  if (join) join.style.display = 'block';
+  _renderOnboardingInvites(user);
+};
+
+window._onboardingBack = function () {
+  _prepareOnboarding(_obUser());
+};
+
+window._onboardingPreviewCode = function () {
+  var prefixEl = document.getElementById('obStorePrefix');
+  var previewEl = document.getElementById('obCodePreview');
+  if (!prefixEl || !previewEl) return;
+  var prefix = String(prefixEl.value || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+  previewEl.textContent = prefix ? (prefix + '-XXXX') : 'PPP-XXXX';
+};
+
+window._onboardingCreateStore = function () {
+  var user = _obUser();
+  if (!user || !user.uid) return;
+  if (typeof AuthService !== 'undefined' && AuthService.isDemo()) return;
+
+  var nameEl = document.getElementById('obStoreName');
+  var prefixEl = document.getElementById('obStorePrefix');
+  var phoneEl = document.getElementById('obOwnerPhone');
+  var errEl = document.getElementById('obCreateError');
+  var btn = document.getElementById('obCreateBtn');
+
+  var name = nameEl ? nameEl.value.trim() : '';
+  var prefix = prefixEl ? String(prefixEl.value || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3) : '';
+  var phone = phoneEl ? phoneEl.value.trim() : '';
+
+  if (errEl) errEl.style.display = 'none';
+
+  // Client-side input validation only (no business rules here).
+  if (!name) {
+    if (errEl) { errEl.textContent = 'Please enter a store name.'; errEl.style.display = 'block'; }
+    return;
+  }
+  if (!prefix || prefix.length !== 3) {
+    if (errEl) { errEl.textContent = 'Please enter a 3-letter store code prefix (PPP).'; errEl.style.display = 'block'; }
+    return;
+  }
+  var phoneDigits = String(phone || '').replace(/\D/g, '');
+  if (phone && (!/^\+?[0-9\s-]+$/.test(phone) || phoneDigits.length < 7)) {
+    if (errEl) { errEl.textContent = 'Please enter a valid owner mobile number.'; errEl.style.display = 'block'; }
+    return;
+  }
+
+  if (btn) { btn.disabled = true; btn.textContent = 'Creating...'; }
+
+  // Store code is generated by the existing StoreService architecture.
+  var store = null;
+  try {
+    store = StoreService.createStore({
+      name: name,
+      code: StoreService.generateStoreCode(prefix),
+      ownerUid: user.uid
+    });
+  } catch (e) {
+    store = null;
+  }
+
+  if (btn) { btn.disabled = false; btn.textContent = 'Create Store'; }
+
   if (store) {
-    _activeStoreId = store.id;
-    _onAuthStateChanged(AuthService.getCurrentUser());
+    _setActiveStoreId(store.id);
+    if (typeof UIRenderer !== 'undefined' && UIRenderer.showToast) {
+      UIRenderer.showToast('Welcome to ' + store.name + '!', 'success');
+    }
+    if (typeof _onAuthStateChanged === 'function') _onAuthStateChanged(user);
+  } else {
+    if (errEl) { errEl.textContent = 'Unable to create the store. Please try again.'; errEl.style.display = 'block'; }
   }
 };
 
-window._onboardingJoinStore = function () {
-  // Invitations arrive in a later phase — this is a placeholder.
-  const notice = document.getElementById('onboardingNotice');
-  if (notice) {
-    notice.textContent = 'Joining an existing store is coming soon.';
-    notice.style.display = 'block';
+function _renderOnboardingInvites(user) {
+  var listEl = document.getElementById('onboardingInviteList');
+  var guidanceEl = document.getElementById('obJoinGuidance');
+  if (!listEl) return;
+
+  var pending = _obPendingInvites(user);
+
+  if (guidanceEl) {
+    guidanceEl.textContent = pending.length
+      ? 'You have ' + pending.length + ' pending invitation' + (pending.length === 1 ? '' : 's') + '. Accept to join, or decline to keep it pending.'
+      : 'You have no pending invitations right now. Create a new store to get started.';
   }
+
+  if (!pending.length) {
+    listEl.innerHTML = '';
+    return;
+  }
+
+  listEl.innerHTML = pending.map(function (inv) {
+    var store = null;
+    try { store = StoreService.getStore(inv.storeId); } catch (e3) { store = null; }
+    var storeName = (store && store.name) || inv.storeId;
+    var roleLabel = inv.role === 'admin' ? 'Admin' : 'Staff';
+    var expires = inv.expiresAt ? new Date(inv.expiresAt).toLocaleDateString() : '—';
+    return '' +
+      '<div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; background:var(--surface); border:1px solid var(--border-md); border-radius:var(--radius-sm);">' +
+        '<div style="min-width:0;">' +
+          '<div style="font-size:13px; font-weight:500; color:var(--text); word-break:break-all;">' + storeName + '</div>' +
+          '<div style="font-size:11px; color:var(--text-3); margin-top:2px;">Join as ' + roleLabel + ' · expires ' + expires + '</div>' +
+        '</div>' +
+        '<div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">' +
+          '<button type="button" style="padding:6px 10px; font-size:12px; font-weight:500; border:1px solid var(--border-md); border-radius:var(--radius-sm); background:var(--surface); color:var(--text-2); cursor:pointer;" onclick="window._onboardingDeclineInvitation(\'' + inv.token + '\')">Decline</button>' +
+          '<button type="button" style="padding:6px 10px; font-size:12px; font-weight:600; border:none; border-radius:var(--radius-sm); background:var(--blue); color:#fff; cursor:pointer;" onclick="window._onboardingAcceptInvitation(\'' + inv.token + '\')">Accept</button>' +
+        '</div>' +
+      '</div>';
+  }).join('');
+}
+
+window._onboardingAcceptInvitation = function (token) {
+  var user = _obUser();
+  if (!user || !user.uid || !user.email) return;
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    if (typeof _showDemoBlockedMessage === 'function') _showDemoBlockedMessage();
+    return;
+  }
+
+  var membership = null;
+  try {
+    membership = InvitationService.acceptInvitation(token, { uid: user.uid, email: user.email });
+  } catch (e) {
+    membership = null;
+  }
+
+  if (membership) {
+    _declinedInviteTokens[token] = false;
+    if (typeof UIRenderer !== 'undefined' && UIRenderer.showToast) {
+      UIRenderer.showToast('You have joined the store as ' + (membership.role === 'admin' ? 'Admin' : 'Staff'), 'success');
+    }
+    if (typeof _onAuthStateChanged === 'function') _onAuthStateChanged(user);
+  } else {
+    var errEl = document.getElementById('obJoinError');
+    if (errEl) { errEl.textContent = 'This invitation could not be accepted.'; errEl.style.display = 'block'; }
+  }
+};
+
+window._onboardingDeclineInvitation = function (token) {
+  // Decline leaves the invitation pending exactly as designed — it is
+  // never revoked; only hidden from this onboarding view.
+  if (token) _declinedInviteTokens[token] = true;
+  _renderOnboardingInvites(_obUser());
+};
+
+// Presentation layer only: displays the user's stores, collects the
+// selection, changes the active store through the existing services, and
+// refreshes the application state. No permission, role, membership,
+// authentication, or store-switching business logic lives here.
+
+// Changes the active store, persists it for session restoration, refreshes
+// the authentication context (role + permission resolution) against the
+// selected store, then re-renders the application. Never logs out.
+window._switchActiveStore = function (storeId) {
+  const user = _obUser();
+  if (!user || !user.uid) return;
+  if (typeof AuthService !== 'undefined' && typeof AuthService.isDemo === 'function' && AuthService.isDemo()) return;
+
+  // Only stores the user belongs to can become active.
+  let membership = null;
+  try { membership = MembershipService.getMembership(storeId, user.uid); } catch (e) { membership = null; }
+  if (!membership) return;
+
+  // Change the active store + persist it for session restoration.
+  _setActiveStoreId(storeId);
+
+  // Refresh the authentication context (role + permission resolution)
+  // against the new active store. No re-authentication.
+  if (typeof AuthService !== 'undefined' && typeof AuthService.refreshRole === 'function') {
+    try { AuthService.refreshRole(); } catch (e2) { /* non-fatal */ }
+  }
+
+  // Re-render the application against the refreshed context.
+  const refreshed = _obUser();
+  if (typeof _onAuthStateChanged === 'function') _onAuthStateChanged(refreshed || user);
+};
+
+// Reopens the Store Switcher for a multi-store user already inside the
+// app (sidebar "Switch Store" action). Presentation only. For V1 (multi-store
+// disabled) this is a no-op, so the switcher cannot be invoked by normal users.
+window._openStoreSwitcher = function () {
+  if (!_isMultiStoreEnabled()) return;
+  const user = _obUser();
+  if (!user || !user.uid) return;
+  if (typeof AuthService !== 'undefined' && typeof AuthService.isDemo === 'function' && AuthService.isDemo()) return;
+
+  let memberships = [];
+  try { memberships = MembershipService.getMembershipsForUser(user.uid) || []; } catch (e) { memberships = []; }
+  if (memberships.length < 2) return;
+
+  _renderStoreSelector(memberships.map(function (m) { return m.storeId; }));
+  const selectorScreen = document.getElementById('storeSelectorScreen');
+  const mainContent = document.querySelector('.main-content');
+  const sidebar = document.querySelector('.sidebar');
+  if (selectorScreen) selectorScreen.style.display = 'flex';
+  if (mainContent) mainContent.style.display = 'none';
+  if (sidebar) sidebar.style.display = 'none';
 };
 
 window._authLogin = function () {
@@ -599,6 +1013,226 @@ window._closeDemoBanner = function () {
 
 window._authLogout = function () {
   AuthService.logout().catch(function () {});
+};
+
+// Presentation layer only: collects input, calls the existing auth
+// services (AuthService / AuthIntegrationService /
+// EmailVerificationService / AccountRecoveryService), and renders
+// results + navigation. No business, permission, verification, or
+// recovery logic lives here.
+
+let _authRegisterSubmitting = false;
+let _authPendingEmail = null;
+
+function _authShowScreen(id) {
+  ['authLoginScreen', 'authRegisterScreen', 'authRecoveryScreen', 'authVerifyScreen'].forEach(function (sid) {
+    const el = document.getElementById(sid);
+    if (el) el.style.display = (sid === id) ? 'flex' : 'none';
+  });
+}
+
+function _authSetFieldError(errorId, message) {
+  const el = document.getElementById(errorId);
+  const input = document.getElementById(errorId.replace('Error', ''));
+  if (el) { el.textContent = message || ''; el.style.display = message ? 'block' : 'none'; }
+  if (input) input.style.borderColor = message ? 'var(--danger)' : '';
+}
+
+function _authClearRegisterErrors() {
+  ['regNameError', 'regEmailError', 'regPhoneError', 'regPasswordError', 'regConfirmError', 'regFormError'].forEach(function (id) {
+    _authSetFieldError(id, '');
+  });
+}
+
+window._authShowLogin = function () {
+  _authPendingEmail = null;
+  _authShowScreen('authLoginScreen');
+};
+
+window._authShowRegister = function () {
+  _authClearRegisterErrors();
+  _authShowScreen('authRegisterScreen');
+};
+
+window._authShowRecovery = function () {
+  const errorEl = document.getElementById('recoveryError');
+  const msgEl = document.getElementById('recoveryMessage');
+  if (errorEl) errorEl.style.display = 'none';
+  if (msgEl) { msgEl.style.display = 'none'; msgEl.textContent = ''; }
+  _authShowScreen('authRecoveryScreen');
+};
+
+window._authRegister = function () {
+  const name = document.getElementById('regName').value.trim();
+  const email = document.getElementById('regEmail').value.trim();
+  const phone = document.getElementById('regPhone').value.trim();
+  const password = document.getElementById('regPassword').value;
+  const confirmPassword = document.getElementById('regConfirmPassword').value;
+  const formError = document.getElementById('regFormError');
+  const btn = document.getElementById('authRegisterBtn');
+
+  if (_authRegisterSubmitting) return;
+
+  // Client-side input validation only (no business rules here).
+  let ok = true;
+  if (!name) { _authSetFieldError('regNameError', 'Full name is required.'); ok = false; }
+  else _authSetFieldError('regNameError', '');
+  if (!email) { _authSetFieldError('regEmailError', 'Email address is required.'); ok = false; }
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { _authSetFieldError('regEmailError', 'Enter a valid email address.'); ok = false; }
+  else _authSetFieldError('regEmailError', '');
+  const phoneDigits = String(phone).replace(/\D/g, '');
+  if (!phone) { _authSetFieldError('regPhoneError', 'Mobile number is required.'); ok = false; }
+  else if (!/^\+?[0-9\s-]+$/.test(phone) || phoneDigits.length < 7) { _authSetFieldError('regPhoneError', 'Enter a valid mobile number.'); ok = false; }
+  else _authSetFieldError('regPhoneError', '');
+  if (!password) { _authSetFieldError('regPasswordError', 'Password is required.'); ok = false; }
+  else if (password.length < 6) { _authSetFieldError('regPasswordError', 'Password must be at least 6 characters.'); ok = false; }
+  else _authSetFieldError('regPasswordError', '');
+  if (!confirmPassword) { _authSetFieldError('regConfirmError', 'Please confirm your password.'); ok = false; }
+  else if (password && confirmPassword !== password) { _authSetFieldError('regConfirmError', 'Passwords do not match.'); ok = false; }
+  else _authSetFieldError('regConfirmError', '');
+
+  if (!ok) {
+    if (formError) { formError.textContent = 'Please fix the highlighted fields before continuing.'; formError.style.display = 'block'; }
+    return;
+  }
+  if (formError) formError.style.display = 'none';
+  _authRegisterSubmitting = true;
+  if (btn) { btn.disabled = true; btn.textContent = 'Creating account...'; }
+
+  AuthService.register({ email: email, password: password, displayName: name, phone: phone })
+    .then(function () {
+      _authPendingEmail = email;
+      const label = document.getElementById('verifyEmailLabel');
+      if (label) label.textContent = email;
+      _authRefreshVerificationStatus();
+      _authShowScreen('authVerifyScreen');
+    })
+    .catch(function (e) {
+      if (formError) {
+        let msg = (e && e.message) || 'Registration failed. Please try again.';
+        if (msg.indexOf('email-already-in-use') !== -1) msg = 'An account with this email already exists. Please sign in instead.';
+        formError.textContent = msg;
+        formError.style.display = 'block';
+      }
+    })
+    .finally(function () {
+      _authRegisterSubmitting = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Create Account'; }
+    });
+};
+
+function _authRefreshVerificationStatus() {
+  const email = _authPendingEmail;
+  const badge = document.getElementById('verifyStatusBadge');
+  const msg = document.getElementById('verifyStatusMessage');
+  const resendBtn = document.getElementById('verifyResendBtn');
+  const checkBtn = document.getElementById('verifyCheckBtn');
+  if (!email) return;
+  let status = 'unknown';
+  if (typeof AuthIntegrationService !== 'undefined' && typeof AuthIntegrationService.getEmailVerificationStatus === 'function') {
+    try { status = AuthIntegrationService.getEmailVerificationStatus(email) || status; } catch (e) { /* non-fatal */ }
+  }
+  if (badge) {
+    badge.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+    badge.style.background = status === 'verified' ? '#ecfdf5' : (status === 'expired' ? '#fef2f2' : '#eff6ff');
+    badge.style.color = status === 'verified' ? '#047857' : (status === 'expired' ? '#b91c1c' : '#1d4ed8');
+  }
+  if (msg) {
+    if (status === 'verified') msg.textContent = 'Your email has been verified. You can continue to StorePilot.';
+    else if (status === 'pending') msg.textContent = 'We sent a verification link. Open it to confirm your email, then check your status here.';
+    else if (status === 'expired') msg.textContent = 'Your verification link has expired. Request a new one below.';
+    else msg.textContent = 'We could not read your verification status right now. You can continue or resend the email.';
+  }
+  if (resendBtn) resendBtn.style.display = status === 'verified' ? 'none' : '';
+  if (checkBtn) checkBtn.style.display = status === 'verified' ? 'none' : '';
+}
+
+window._authResendVerification = function () {
+  const email = _authPendingEmail;
+  const msgEl = document.getElementById('verifyResendMessage');
+  if (!email) return;
+  let result = null;
+  if (typeof EmailVerificationService !== 'undefined' && typeof EmailVerificationService.resendVerification === 'function') {
+    try { result = EmailVerificationService.resendVerification({ email: email }); } catch (e) { result = null; }
+  }
+  _authRefreshVerificationStatus();
+  if (msgEl) {
+    if (result && result.ok && result.sent) msgEl.textContent = 'Verification email sent. Please check your inbox.';
+    else if (result && result.ok) msgEl.textContent = 'A verification email was recently sent. Please check your inbox before requesting another.';
+    else msgEl.textContent = 'We could not resend the verification email. Please try again shortly.';
+    msgEl.style.display = 'block';
+  }
+};
+
+window._authCheckVerificationStatus = function () {
+  _authRefreshVerificationStatus();
+  const resendMsg = document.getElementById('verifyResendMessage');
+  if (resendMsg) resendMsg.style.display = 'none';
+};
+
+window._authContinueFromVerification = function () {
+  _authPendingEmail = null;
+  ['authLoginScreen', 'authRegisterScreen', 'authRecoveryScreen', 'authVerifyScreen'].forEach(function (sid) {
+    const el = document.getElementById(sid);
+    if (el) el.style.display = 'none';
+  });
+  const user = (typeof AuthService !== 'undefined' && typeof AuthService.getCurrentUser === 'function') ? AuthService.getCurrentUser() : null;
+  if (!user) {
+    const login = document.getElementById('authLoginScreen');
+    if (login) login.style.display = 'flex';
+  }
+};
+
+window._authRecoveryRequest = function () {
+  const channelEl = document.getElementById('recoveryChannel');
+  const targetEl = document.getElementById('recoveryTarget');
+  const btn = document.getElementById('recoverySendBtn');
+  const errorEl = document.getElementById('recoveryError');
+  const msgEl = document.getElementById('recoveryMessage');
+  const type = channelEl ? channelEl.value : 'email';
+  const value = targetEl ? targetEl.value.trim() : '';
+  const targetLabel = type === 'phone' ? 'mobile number' : 'email address';
+
+  if (errorEl) errorEl.style.display = 'none';
+  if (msgEl) { msgEl.style.display = 'none'; msgEl.textContent = ''; }
+
+  if (!value) {
+    if (errorEl) { errorEl.textContent = 'Enter your ' + targetLabel + '.'; errorEl.style.display = 'block'; }
+    return;
+  }
+  if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+    if (errorEl) { errorEl.textContent = 'Enter a valid email address.'; errorEl.style.display = 'block'; }
+    return;
+  }
+  if (type === 'phone') {
+    const digits = String(value).replace(/\D/g, '');
+    if (!/^\+?[0-9\s-]+$/.test(value) || digits.length < 7) {
+      if (errorEl) { errorEl.textContent = 'Enter a valid mobile number.'; errorEl.style.display = 'block'; }
+      return;
+    }
+  }
+
+  if (btn) btn.disabled = true;
+  let result = null;
+  if (typeof AuthService !== 'undefined' && typeof AuthService.requestAccountRecovery === 'function') {
+    try { result = AuthService.requestAccountRecovery({ type: type, target: value }); } catch (e) { result = null; }
+  }
+  if (btn) btn.disabled = false;
+
+  if (msgEl) {
+    if (result && result.ok) {
+      msgEl.textContent = 'If a verified account is associated with this ' + targetLabel + ', recovery instructions have been sent.';
+    } else if (result && (result.reason === 'email_not_verified' || result.reason === 'phone_not_verified')) {
+      msgEl.textContent = 'Recovery requires a verified ' + targetLabel + '. Please verify it first.';
+    } else if (result && result.reason === 'cooldown') {
+      msgEl.textContent = 'A recovery request was recently sent. Please wait a moment before trying again.';
+    } else if (result && result.reason === 'read_only') {
+      msgEl.textContent = 'Recovery is not available in demo mode.';
+    } else {
+      msgEl.textContent = 'We could not process your recovery request. Please try again.';
+    }
+    msgEl.style.display = 'block';
+  }
 };
 
 // ── VIEW NAVIGATION WITH SCROLL MEMORY ────────────────────
@@ -878,6 +1512,9 @@ function switchTo(viewName, params = {}, isBack = false) {
   window.scrollTo({ top: scrollMemory[viewName], behavior: 'instant' });
   NavigationManager.updateButtons();
   NavigationManager.updateBreadcrumbs();
+  if (window.QuickEditSheet && typeof window.QuickEditSheet.onViewChange === 'function') {
+    window.QuickEditSheet.onViewChange(viewName);
+  }
 }
 
 // Track scroll position for Home Page and Customer Orders
@@ -1050,7 +1687,7 @@ window._resetOrderChosenForSession = function () {
 
 window._createOrderAndAdd = function () {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot create orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const order = OrderManager.createOrder({ customerName: '', phone: '', notes: '' });
@@ -1081,6 +1718,14 @@ window._closeOrderSelector = function () {
   }
 };
 
+function insufficientStockToast(result) {
+  const s = (result && result.shortages && result.shortages[0]) || null;
+  if (s && s.available !== undefined && s.available !== null) {
+    return 'Insufficient stock. Available: ' + s.available;
+  }
+  return 'Insufficient stock to add this item.';
+}
+
 function addProductToActiveOrder(orderId) {
   if (!selectedProduct) return;
   const qty = UIRenderer.getModalQty();
@@ -1091,6 +1736,10 @@ function addProductToActiveOrder(orderId) {
   const variant = _getModalVariant();
   
   const result = OrderManager.addItem(orderId, selectedProduct, qty, unitId, grade, variant);
+  if (result && result.action === 'blocked') {
+    UIRenderer.showToast(insufficientStockToast(result), 'warn');
+    return;
+  }
   storage.saveAll(OrderManager.toJSON());
 
   const order = OrderManager.getOrder(orderId);
@@ -1145,7 +1794,6 @@ function renderActiveOrdersInSelector() {
   }
 }
 
-// ── ORDERS LIST VIEW ──────────────────────────────────────
 
 function showOrdersList(isBack = false) {
   const input = document.getElementById('productSearchInput');
@@ -1205,6 +1853,7 @@ function renderOrderWorkspace() {
   const itemsHeaderEl = document.getElementById('wsItemsHeader');
   const itemsListEl = document.getElementById('wsItemsList');
   const totalItemsEl = document.getElementById('wsTotalItems');
+  const totalAmountEl = document.getElementById('wsTotalAmount');
   const collapsedCountEl = document.getElementById('wsCollapsedCount');
 
   if (!order) {
@@ -1217,6 +1866,7 @@ function renderOrderWorkspace() {
       `;
     }
     if (totalItemsEl) totalItemsEl.textContent = '0';
+    if (totalAmountEl) totalAmountEl.textContent = '₹0.00';
     if (collapsedCountEl) collapsedCountEl.textContent = '0';
     return;
   }
@@ -1224,6 +1874,7 @@ function renderOrderWorkspace() {
   const name = order.customerName || 'Walk-in';
   const items = order.items || [];
   const totalCount = items.reduce((sum, item) => sum + item.qty, 0);
+  const orderTotal = items.reduce((sum, item) => sum + (parseFloat(item.totalPrice) || 0), 0);
 
   if (itemsHeaderEl) {
     itemsHeaderEl.innerHTML = `
@@ -1232,6 +1883,7 @@ function renderOrderWorkspace() {
     `;
   }
   if (totalItemsEl) totalItemsEl.textContent = totalCount;
+  if (totalAmountEl) totalAmountEl.textContent = '₹' + orderTotal.toFixed(2);
   if (collapsedCountEl) collapsedCountEl.textContent = totalCount;
 
   if (itemsListEl) {
@@ -1245,7 +1897,6 @@ function renderOrderWorkspace() {
       const isCompleted = order.status === 'completed';
       itemsListEl.innerHTML = items.map(item => {
         const unitPrice = parseFloat(item.unitPrice) || 0;
-        const totalPrice = parseFloat(item.totalPrice) || 0;
         const sym = Schema.UNITS[item.unit]?.symbol || item.unit;
 
         const product = typeof ProductService !== 'undefined' ? ProductService.getProduct(item.productId) : null;
@@ -1258,53 +1909,45 @@ function renderOrderWorkspace() {
         const unitHtml = unitOpts && allowedUnits.length > 1 && !isCompleted
           ? `<select style="font-size:10px; padding:1px 2px; border:1px solid var(--border); border-radius:3px; background:var(--surface); color:var(--text); font-family:var(--sans); cursor:pointer; height:20px; outline:none;"
               data-variant="${btoa(JSON.stringify(item.variant || ''))}"
-              onchange="window._wsChangeUnit(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', this.value, this.dataset.variant)" onclick="event.stopPropagation();">${unitOpts}</select>`
+              onchange="event.stopPropagation(); window._wsChangeUnit(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', this.value, this.dataset.variant)" onclick="event.stopPropagation();" title="Unit">${unitOpts}</select>`
           : `<span class="unit-label" style="font-size: 11px; font-weight: 600; color: var(--text-3); text-transform: lowercase;">${sym}</span>`;
 
         const qtyHtml = !isCompleted
-          ? `<input type="number" class="qty-value" value="${item.qty}" min="1" style="min-width:32px; width:auto; font-size: 11px; height:24px; text-align:center; padding:0 4px; border:1px solid var(--border-md); border-radius:3px; background:var(--surface); color:var(--text); font-family:var(--sans); outline:none; -moz-appearance:textfield;"
-              onchange="window._wsQtyCommit(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', this.value)"
-              onkeydown="if(event.key==='ArrowUp'){event.preventDefault();window._wsStepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', 1);}
+          ? `<input type="number" class="qty-value" value="${item.qty}" min="1" step="1" inputmode="numeric"
+              style="width:44px; font-size: 11px; height:22px; text-align:center; padding:0 2px; border:1px solid var(--border-md); border-radius:3px; background:var(--surface); color:var(--text); font-family:var(--sans); outline:none; -moz-appearance:textfield;"
+              onchange="event.stopPropagation(); window._wsQtyCommit(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', this.value)"
+              onkeydown="event.stopPropagation();
+                if(event.key==='ArrowUp'){event.preventDefault();window._wsStepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', 1);}
                 else if(event.key==='ArrowDown'){event.preventDefault();window._wsStepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', -1);}"
-              onclick="event.stopPropagation();" />`
-          : `<input type="number" class="qty-value" value="${item.qty}" min="1" readonly style="min-width:28px; width:auto; font-size: 11px; height: 24px; text-align:center; padding:0 2px; -moz-appearance:textfield;" />`;
+              onclick="event.stopPropagation();" title="Edit quantity"
+              aria-label="Quantity for ${item.name}" />`
+          : `<span class="qty-value" style="font-size: 11px; font-weight: 600; color: var(--text); font-family: var(--mono);">${item.qty}</span>`;
+
+        const deleteHtml = !isCompleted
+          ? `<button class="order-workspace-item-remove" onclick="event.stopPropagation(); window._wsRemoveItem(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}')" aria-label="Remove item" title="Remove item" style="background: transparent; border: none; color: var(--text-3); cursor: pointer; font-size: 14px; padding: 2px; border-radius: 4px; flex-shrink: 0; transition: color 0.15s, background 0.15s;">
+              <i class="ti ti-trash" aria-hidden="true" style="font-size: 14px;"></i>
+            </button>`
+          : '';
+
+        const productAreaAttr = isCompleted
+          ? ''
+          : `onclick="event.stopPropagation(); window._selectProductForOrder('${item.productId}')" title="Click to open in Sales Panel" role="button" tabindex="0" onkeydown="if(event.key==='Enter'){event.preventDefault();event.stopPropagation();window._selectProductForOrder('${item.productId}')}"`;
 
         return `
-          <div class="order-workspace-item-card" style="padding: 10px; border-bottom: 1px solid var(--border-light); display: flex; flex-direction: column; gap: 8px;">
-            <div class="order-workspace-item-info" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
-              <div class="order-workspace-item-name" style="font-weight: 600; font-size: 13px; color: var(--text);">
-                ${item.name}${item.grade ? ` <span style="font-weight: normal; color: var(--text-3); font-size: 11px;">(${item.grade})</span>` : ''}
-                ${item.variantLabel ? `<div class="order-item-variant">${item.variantLabel}</div>` : ''}
-                <div style="font-size: 10px; font-weight: normal; color: var(--text-3); margin-top: 2px;">
-                  ₹${unitPrice.toFixed(2)}/${sym}
-                </div>
+          <div class="order-workspace-item-card" style="padding: 8px 10px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <div class="order-workspace-item-select" ${productAreaAttr} style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; ${isCompleted ? '' : 'cursor: pointer;'}">
+                <span class="order-workspace-item-name">
+                  ${item.name}${item.grade ? ` <span style="font-weight: normal; color: var(--text-3); font-size: 11px;">(${item.grade})</span>` : ''}
+                  ${item.variantLabel ? `<span style="font-weight: normal; color: var(--text-3); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block;">${item.variantLabel}</span>` : ''}
+                </span>
+                <span style="font-size: 11px; font-family: var(--mono); color: var(--text-2); white-space: nowrap;">₹${unitPrice.toFixed(2)}/${sym}</span>
               </div>
-              ${!isCompleted ? `<button class="order-workspace-item-remove" onclick="event.stopPropagation(); window._wsRemoveItem(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}')" aria-label="Remove item" style="background: transparent; border: none; color: var(--text-3); cursor: pointer; padding: 4px; border-radius: 4px; transition: color 0.15s, background 0.15s;">
-                <i class="ti ti-trash" aria-hidden="true" style="font-size: 14px;"></i>
-              </button>` : ''}
-            </div>
-            
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-              <div style="display: flex; align-items: center; gap: 4px;">
-                ${!isCompleted ? `<div class="qty-stepper sm">
-                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._wsStepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', -1)">-</button>
-                  ${qtyHtml}
-                  <button type="button" class="qty-btn" onclick="event.stopPropagation(); window._wsStepItemQty(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', 1)">+</button>
-                </div>` : qtyHtml}
+              <div style="display: flex; align-items: center; gap: 4px; flex-shrink: 0;">
+                ${qtyHtml}
                 ${unitHtml}
               </div>
-              
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <div style="display: inline-flex; align-items: center; gap: 2px;">
-                  <span style="font-size: 10px; color: var(--text-3);">Total: ₹</span>
-                  ${!isCompleted
-                    ? `<input type="number" step="0.01" min="0" value="${totalPrice.toFixed(2)}"
-                        style="width: 60px; text-align: right; padding: 2px 4px; border-radius: 4px; border: 1px solid var(--border-md); background: var(--surface); color: var(--text); font-family: var(--mono); font-size: 11px; outline: none; height: 24px;"
-                        onchange="window._onTotalPriceEdit(${order.id}, '${item.productId}', '${item.unit}', '${item.grade || ''}', this.value)"
-                        onclick="event.stopPropagation();" />`
-                    : `<span style="font-family: var(--mono); font-size: 11px;">${totalPrice.toFixed(2)}</span>`}
-                </div>
-              </div>
+              ${deleteHtml}
             </div>
           </div>
         `;
@@ -1395,7 +2038,7 @@ window._wsSelectOrder = function (orderId) {
 
 window._wsCreateNewOrder = function () {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot create orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const order = OrderManager.createOrder({ customerName: '', phone: '', notes: '' });
@@ -1410,7 +2053,7 @@ window._wsCreateNewOrder = function () {
 
 window._wsRemoveItem = function (orderId, productId, unitId, grade) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   removeItem(orderId, productId, unitId, grade);
@@ -1419,7 +2062,7 @@ window._wsRemoveItem = function (orderId, productId, unitId, grade) {
 
 window._wsStepItemQty = function (orderId, productId, unitId, grade, delta) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   stepItemQty(orderId, productId, unitId, grade, delta);
@@ -1428,7 +2071,7 @@ window._wsStepItemQty = function (orderId, productId, unitId, grade, delta) {
 
 window._onTotalPriceEdit = function (orderId, productId, unitId, grade, newTotalPrice) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const activeGrade = grade || null;
@@ -1455,11 +2098,10 @@ window._wsCheckout = function () {
   }
 };
 
-// ── NEW ORDER ─────────────────────────────────────────────
 
 function openNewOrder() {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot create orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const order = OrderManager.createOrder({ customerName: '', phone: '', notes: '' });
@@ -1482,7 +2124,7 @@ function getWalkInName() {
 
 function handleCreateOrder() {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const name = document.getElementById('newOrderName').value.trim();
@@ -1526,11 +2168,10 @@ function handleSkipCustomerDetails() {
   }
 }
 
-// ── NEW ORDER FROM DETAIL (Task 2) ────────────────────────
 
 function openNewOrderFromDetail() {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot create orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const newOrder = OrderManager.createOrder({ customerName: '', phone: '', notes: '' });
@@ -1566,7 +2207,6 @@ function _promptCustomerDetails(action, orderId) {
   UIRenderer.openNewOrderModal();
 }
 
-// ── ORDER DETAIL VIEW ─────────────────────────────────────
 
 function openOrderDetail(orderId, isBack = false) {
   OrderManager.setCurrentOrder(orderId);
@@ -1582,7 +2222,6 @@ function openOrderDetail(orderId, isBack = false) {
 
 window._openOrder = openOrderDetail;
 
-// ── BACK & FORWARD NAVIGATION ─────────────────────────────
 
 function goBack() {
   NavigationManager.goBack();
@@ -1595,7 +2234,6 @@ function goForward() {
 window._goBack = goBack;
 window._goForward = goForward;
 
-// ── HOME NAVIGATION ─────────────────────────────────────
 
 function goHome() {
   NavigationManager.backStack = [];
@@ -1608,7 +2246,6 @@ function goHome() {
   showProductSearch(true);
 }
 
-// ── HISTORY VIEW ──────────────────────────────────────────
 
 // 'completed' | 'trash' — persists while historyView is active
 let historyActiveTab = 'completed';
@@ -1677,7 +2314,7 @@ window._renderTrashPanel = renderTrashPanel;
 // Restore a single order (existing per-item button)
 window._restoreOrder = function (orderId) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   OrderManager.restoreOrder(orderId);
@@ -1689,7 +2326,7 @@ window._restoreOrder = function (orderId) {
 // Single-item permanent delete (per-item Delete button)
 window._permanentlyDeleteSingle = function (orderId) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   if (!confirm('Permanently delete this order? This cannot be undone.')) return;
@@ -1702,7 +2339,6 @@ window._permanentlyDeleteSingle = function (orderId) {
 // Legacy alias kept in case any reference survives
 window._permanentlyDelete = window._permanentlyDeleteSingle;
 
-// ── TRASH BATCH SELECTION ─────────────────────────────────
 
 window._onTrashSelectAll = function (checkbox) {
   const checks = document.querySelectorAll('.trash-item-check');
@@ -1730,7 +2366,7 @@ function _updateDeleteSelectedBtn(anyChecked) {
 
 window._deleteSelected = function () {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const checked = [...document.querySelectorAll('.trash-item-check:checked')];
@@ -1750,7 +2386,6 @@ window._deleteSelected = function () {
   renderTrashPanel();
 };
 
-// ── HISTORY COMPLETED BATCH SELECTION ─────────────────────
 
 window._onHistorySelectAll = function (checkbox) {
   const checks = document.querySelectorAll('.history-item-check');
@@ -1778,7 +2413,7 @@ function _updateHistoryDeleteSelectedBtn(anyChecked) {
 
 window._deleteHistorySelected = function () {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const checked = [...document.querySelectorAll('.history-item-check:checked')];
@@ -1798,11 +2433,10 @@ window._deleteHistorySelected = function () {
   renderHistoryView();
 };
 
-// ── STATUS MANAGEMENT ─────────────────────────────────────
 
 function setOrderStatus(orderId, newStatus) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   // Close any open dropdown
@@ -1810,6 +2444,19 @@ function setOrderStatus(orderId, newStatus) {
 
   const prevStatus = OrderManager.getOrder(orderId)?.status;
   if (prevStatus === newStatus) return;
+
+  // Strict stock control: block completion when stock is insufficient and
+  // explain why, instead of failing silently.
+  if (newStatus === 'completed' && typeof OrderManager.validateStockForCompletion === 'function') {
+    const stockCheck = OrderManager.validateStockForCompletion(orderId);
+    if (!stockCheck.ok) {
+      const detail = (stockCheck.shortages || []).map(function (s) {
+        return s.name + ' (requested ' + s.requested + ', available ' + s.available + ')';
+      }).join('; ');
+      UIRenderer.showToast('Insufficient stock to complete this order: ' + detail, 'warn');
+      return;
+    }
+  }
 
   const success = OrderManager.setStatus(orderId, newStatus);
   if (!success) return;
@@ -1880,11 +2527,10 @@ window._cycleStatus = function(orderId) {
   setOrderStatus(orderId, next);
 };
 
-// ── DELETE ORDER ──────────────────────────────────────────
 
 function deleteOrder(orderId) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   if (!confirm('Move this order to trash?')) return;
@@ -1929,7 +2575,7 @@ window._toggleOrderExpand = function (orderId) {
 
 window._deleteOrderFromList = function (orderId) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   if (confirm('Move this order to trash? (Auto-deleted after 3 days)')) {
@@ -2031,7 +2677,6 @@ function renderOrderSearchResults() {
   UIRenderer.renderSearchResults('searchResults', results, SearchManager.formatShort, 'window._selectProductForOrder');
 }
 
-// ── ADD PRODUCT TO ORDER ──────────────────────────────────
 
 function selectProductForOrder(productId) {
   selectedProduct = SearchManager.getProduct(productId);
@@ -2067,6 +2712,10 @@ function handleAddToOrder() {
   }
 
   const result = OrderManager.addItem(order.id, selectedProduct, qty, unitId, grade, variant);
+  if (result && result.action === 'blocked') {
+    UIRenderer.showToast(insufficientStockToast(result), 'warn');
+    return;
+  }
   storage.saveAll(OrderManager.toJSON());
 
   const name = order.customerName || 'Walk-in';
@@ -2083,7 +2732,6 @@ function handleAddToOrder() {
 
 window.addToList = handleAddToOrder;
 
-// ── ITEM MANAGEMENT ───────────────────────────────────────
 
 function stepItemQty(orderId, productId, unitId, grade, delta) {
   const activeGrade = grade || null;
@@ -2143,7 +2791,6 @@ function removeItem(orderId, productId, unitId, grade) {
 
 window._removeItem = removeItem;
 
-// ── UNIT CHANGE HANDLER ────────────────────────────────────
 
 function changeItemUnit(orderId, productId, oldUnitId, grade, newUnitId, variant) {
   const activeGrade = grade || null;
@@ -2174,7 +2821,7 @@ window._listChangeUnit = function (orderId, productId, oldUnit, grade, newUnit, 
 
 window._detailChangeUnit = function (orderId, productId, oldUnit, grade, newUnit, variantB64) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   let variant = null;
@@ -2184,7 +2831,7 @@ window._detailChangeUnit = function (orderId, productId, oldUnit, grade, newUnit
 
 window._wsChangeUnit = function (orderId, productId, oldUnit, grade, newUnit, variantB64) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   let variant = null;
@@ -2193,11 +2840,10 @@ window._wsChangeUnit = function (orderId, productId, oldUnit, grade, newUnit, va
   renderOrderWorkspace();
 };
 
-// ── LIST VIEW HANDLERS ─────────────────────────────────────
 
 window._listStepQty = function (orderId, productId, unitId, grade, delta) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   stepItemQty(orderId, productId, unitId, grade, delta);
@@ -2205,17 +2851,16 @@ window._listStepQty = function (orderId, productId, unitId, grade, delta) {
 
 window._listRemoveItem = function (orderId, productId, unitId, grade) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   removeItem(orderId, productId, unitId, grade);
 };
 
-// ── EDITABLE QTY COMMIT HANDLERS ───────────────────────────
 
 window._detailQtyCommit = function (orderId, productId, unitId, grade, value) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const activeGrade = grade || null;
@@ -2245,7 +2890,7 @@ window._detailQtyCommit = function (orderId, productId, unitId, grade, value) {
 
 window._wsQtyCommit = function (orderId, productId, unitId, grade, value) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const activeGrade = grade || null;
@@ -2270,7 +2915,6 @@ window._wsQtyCommit = function (orderId, productId, unitId, grade, value) {
   refreshPickingListIfVisible();
 };
 
-// ── UNDO ──────────────────────────────────────────────────
 
 window._undoOrder = function (orderId) {
   if (!OrderManager.canUndo(orderId)) return;
@@ -2288,7 +2932,6 @@ window._undoOrder = function (orderId) {
   refreshPickingListIfVisible();
 };
 
-// ── PICKING LIST ──────────────────────────────────────────
 
 function generatePickingList(orderId) {
   const order = OrderManager.getOrder(orderId);
@@ -2349,7 +2992,6 @@ function closePickingList() {
 
 window._closePickingList = closePickingList;
 
-// ── PDF EXPORTS ─────────────────────────────────────────
 
 const PDF_TABLE_CSS = `
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -2546,7 +3188,6 @@ function exportPickingListPDF() {
 
 window._exportPickingListPDF = exportPickingListPDF;
 
-// ── MODAL HANDLERS ────────────────────────────────────────
 
 function closeModal(e) {
   if (e && e.target !== document.getElementById('modalWrap')) return;
@@ -2630,7 +3271,6 @@ window._onModalUnitChange = function () {
   }
 };
 
-// ── VARIANT DIMENSION HANDLERS ──────────────────────────────
 
 function _getModalVariant() {
   if (!selectedProduct) return null;
@@ -2677,7 +3317,7 @@ window._onVariantDimChange = function (productId, dimKey, value) {
 // The input's onkeydown already updated its value — we just need to persist it.
 window._onQtyInputCommit = function (input) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const raw = parseInt(input.value, 10);
@@ -2731,7 +3371,7 @@ let _modalAddPending = false;
 window._modalQtyCommitAndAdd = function () {
   if (_modalAddPending) return;
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot add items.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   if (!selectedProduct) return;
@@ -2757,7 +3397,7 @@ window._modalQtyCommitAndAdd = function () {
 
 window._wsEditCustomerNamePrompt = function (orderId) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot edit orders.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const order = OrderManager.getOrder(orderId);
@@ -2927,7 +3567,10 @@ function getProductInventoryTimeline(productId) {
     allCompleted.forEach(order => {
       if (order.items) {
         order.items.forEach(item => {
-          if (item.productId === productId) {
+          // Order items may hold a legacy numeric id or a canonical prod_* id;
+          // resolve through ProductService so both match the canonical product.
+          const itemProduct = typeof ProductService !== 'undefined' ? ProductService.getProduct(item.productId) : null;
+          if ((itemProduct && itemProduct.id === p.id) || (!itemProduct && item.productId === productId)) {
             events.push({
               date: new Date(order.updatedAt || order.createdAt || order.completedAt || Date.now()),
               type: 'Sale',
@@ -3261,7 +3904,11 @@ window._handleNewPurchaseOrder = function () {
 
   var modal = document.getElementById('newPurchaseOrderModal');
   if (modal) {
-    modal.style.display = 'flex';
+    // .modal-overlay only becomes visible/interactive when the `.open` class
+    // is present (see .modal-overlay CSS: default opacity:0 / pointer-events:none).
+    // Setting display alone leaves the form invisible — use the app-standard
+    // modal opener used by every other modal.
+    window._animateOpenModal(modal);
   }
 };
 
@@ -3345,6 +3992,11 @@ window._setPurchasesFilter = function (filterMode) {
 
 function initMockPurchasesIfEmpty() {
   if (typeof PurchaseService === 'undefined') return;
+  // Real (non-Demo) accounts must never receive fictional purchases merely
+  // because their purchases collection is empty. Mock/sample purchasing data
+  // is allowed only in Demo Mode (AuthService.isDemo() is the established
+  // Demo Mode detection boundary shared with the read-only data layer).
+  if (typeof AuthService !== 'undefined' && typeof AuthService.isDemo === 'function' && !AuthService.isDemo()) return;
   const existing = PurchaseService.getAll();
   if (existing && existing.length > 0) return;
 
@@ -3687,7 +4339,7 @@ window.activePurchaseId = null;
 window._openPurchProductSelectorModal = function() {
   const modal = document.getElementById('purchProductSelectorModal');
   if (modal) {
-    modal.style.display = 'flex';
+    window._animateOpenModal(modal);
     const input = document.getElementById('purchProductSearchInput');
     if (input) input.value = '';
     window._filterPurchProducts();
@@ -3897,10 +4549,18 @@ window._placePurchaseOrder = function(purchaseId) {
   const p = PurchaseService.getPurchase(purchaseId);
   if (!p) return;
 
-  // Verify that the PO has at least 1 item added
-  const items = DBAdapter.query('purchase_items', {
-    where: [['purchaseId', '==', p.purchaseNumber || p.id]]
+  // Verify that the PO has at least 1 item added. Purchase items are stored
+  // against the actual purchase id (see _addSelectedProductToPO); match that
+  // id first, with the purchase number as a fallback for legacy records — the
+  // same convention used by _showPurchaseOrderDetails.
+  let items = DBAdapter.query('purchase_items', {
+    where: [['purchaseId', '==', p.id]]
   }) || [];
+  if (items.length === 0 && p.purchaseNumber) {
+    items = DBAdapter.query('purchase_items', {
+      where: [['purchaseId', '==', p.purchaseNumber]]
+    }) || [];
+  }
 
   if (items.length === 0) {
     UIRenderer.showToast('Cannot place an empty Purchase Order. Please add products first.', 'warning');
@@ -4325,7 +4985,8 @@ window._openReceiveGoodsModal = function () {
     `;
   }).join('');
 
-  document.getElementById('purchReceiveGoodsModal').style.display = 'flex';
+  const modalReceive = document.getElementById('purchReceiveGoodsModal');
+  if (modalReceive) window._animateOpenModal(modalReceive);
 };
 
 window._closeReceiveGoodsModal = function () {
@@ -4382,7 +5043,6 @@ window._confirmReceiveGoods = function () {
   window._showPurchaseOrderDetails(purchaseId);
 };
 
-// ── CROSS-REFERENCE NAVIGATION (PUR_Task-13) ────────────
 
 /**
  * Render a clickable cross-reference link.
@@ -4744,6 +5404,11 @@ window._setSuppliersFilter = function (filterMode) {
 
 function initMockSuppliersIfEmpty() {
   if (typeof SupplierService === 'undefined') return;
+  // Real (non-Demo) accounts must never receive fictional suppliers merely
+  // because their suppliers collection is empty. Mock/sample supplier data is
+  // allowed only in Demo Mode (AuthService.isDemo() is the established Demo
+  // Mode detection boundary shared with the read-only data layer).
+  if (typeof AuthService !== 'undefined' && typeof AuthService.isDemo === 'function' && !AuthService.isDemo()) return;
   const existing = SupplierService.getAll();
   if (existing && existing.length > 0) return;
 
@@ -4920,7 +5585,6 @@ function renderSupplierDashboard() {
   }).join('');
 }
 
-// ── IMPORT CENTER ────────────────────────────────────────
 
 window._showImportCenter = function (isBack = false) {
   switchTo('importCenterView', {}, isBack);
@@ -4962,7 +5626,215 @@ window._backToImportCenter = function () {
   if (productView) productView.style.display = 'none';
 };
 
-// ── PRODUCT IMPORT — FILE UPLOAD ────────────────────────
+// Owner/Admin manage store invitations here. Invitees accept or
+// decline through the invitation prompt (shown automatically on
+// auth). Demo and non-admin users are blocked at every write point.
+
+var _activeInvitationToken = null;
+
+window._showUserManagement = function () {
+  var isAdmin = typeof AuthService !== 'undefined' && AuthService.isAdmin();
+  if (!isAdmin) {
+    UIRenderer.showToast('Only Owners and Admins can manage users', 'error');
+    return;
+  }
+  switchTo('userManagementView', {});
+  UIRenderer.hidePickingList();
+  document.querySelectorAll('.sidebar-item').forEach(function (el) { el.classList.remove('active'); });
+  var btn = document.getElementById('sidebarManageUsers');
+  if (btn) btn.classList.add('active');
+  _renderInvitations();
+};
+
+function _getInviteStoreId() {
+  return _getActiveStoreId() || (typeof StoreService !== 'undefined' ? StoreService.DEFAULT_STORE_ID : 'store_001');
+}
+
+function _isValidEmailAddress(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
+}
+
+var _inviteStatusMeta = {
+  pending:  { label: 'Pending',  color: '#b45309', bg: '#fef3c7' },
+  accepted: { label: 'Accepted', color: '#15803d', bg: '#dcfce7' },
+  revoked:  { label: 'Revoked',  color: '#6b7280', bg: '#f3f4f6' },
+  expired:  { label: 'Expired',  color: '#b91c1c', bg: '#fee2e2' }
+};
+
+function _renderInvitations() {
+  var container = document.getElementById('invitationList');
+  if (!container) return;
+  var invites = [];
+  try {
+    invites = InvitationService.getInvitationsForStore(_getInviteStoreId()) || [];
+  } catch (e) {
+    invites = [];
+  }
+
+  if (!invites.length) {
+    container.innerHTML = '<div style="padding:16px; text-align:center; color:var(--text-3); font-size:13px;">No invitations yet.</div>';
+    return;
+  }
+
+  container.innerHTML = invites.map(function (inv) {
+    var meta = _inviteStatusMeta[inv.status] || _inviteStatusMeta.pending;
+    var expiry = inv.expiresAt ? new Date(inv.expiresAt).toLocaleDateString() : '—';
+    var roleLabel = inv.role === 'admin' ? 'Admin' : 'Staff';
+    var revokeBtn = inv.status === 'pending'
+      ? '<button class="btn-ghost" style="padding:4px 10px; height:28px; font-size:11px; color:var(--danger);" onclick="window._revokeInvitation(\'' + inv.token + '\')">Revoke</button>'
+      : '';
+
+    return '' +
+      '<div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; background:var(--surface); border:1px solid var(--border-md); border-radius:var(--radius-sm);">' +
+        '<div style="min-width:0;">' +
+          '<div style="font-size:13px; font-weight:500; color:var(--text); word-break:break-all;">' + (inv.email || '—') + '</div>' +
+          '<div style="font-size:11px; color:var(--text-3); margin-top:2px;">' + roleLabel + ' · invited ' + (inv.createdAt ? new Date(inv.createdAt).toLocaleDateString() : '—') + ' · expires ' + expiry + '</div>' +
+        '</div>' +
+        '<div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">' +
+          '<span style="display:inline-block; padding:4px 8px; border-radius:4px; font-size:11px; font-weight:600; color:' + meta.color + '; background:' + meta.bg + '; text-transform:uppercase;">' + meta.label + '</span>' +
+          revokeBtn +
+        '</div>' +
+      '</div>';
+  }).join('');
+}
+
+window._inviteUser = function () {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    _showDemoBlockedMessage();
+    return;
+  }
+  var emailEl = document.getElementById('inviteEmailInput');
+  var roleEl = document.getElementById('inviteRoleSelect');
+  var errEl = document.getElementById('inviteError');
+  var email = emailEl ? emailEl.value.trim() : '';
+  var role = roleEl ? roleEl.value : 'staff';
+
+  if (!_isValidEmailAddress(email)) {
+    if (errEl) { errEl.textContent = 'Please enter a valid email address.'; errEl.style.display = 'block'; }
+    return;
+  }
+  if (role !== 'admin' && role !== 'staff') {
+    if (errEl) { errEl.textContent = 'You can only invite users as Admin or Staff.'; errEl.style.display = 'block'; }
+    return;
+  }
+
+  var invitation = InvitationService.createInvitation({
+    storeId: _getInviteStoreId(),
+    email: email,
+    role: role
+  });
+
+  if (invitation) {
+    if (errEl) errEl.style.display = 'none';
+    if (emailEl) emailEl.value = '';
+    UIRenderer.showToast('Invitation sent to ' + email, 'success');
+    _renderInvitations();
+  } else {
+    if (errEl) { errEl.textContent = 'Unable to create the invitation. Please try again.'; errEl.style.display = 'block'; }
+  }
+};
+
+window._revokeInvitation = function (token) {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    _showDemoBlockedMessage();
+    return;
+  }
+  if (!token) return;
+  if (InvitationService.revokeInvitation(token)) {
+    UIRenderer.showToast('Invitation revoked', 'success');
+    _renderInvitations();
+  } else {
+    UIRenderer.showToast('Unable to revoke this invitation', 'error');
+  }
+};
+
+
+// Auto-shown on auth for a signed-in user who holds a pending
+// invitation for their verified email and has no membership yet.
+// Skip checks are deliberate: demo always bypasses, and routing
+// (onboarding/selector/enter) is left completely untouched.
+function _maybeShowInvitationPrompt(user) {
+  if (!user || !user.uid || !user.email) return;
+  if (typeof AuthService !== 'undefined' && AuthService.isDemo()) return;
+
+  var pending = [];
+  try {
+    pending = InvitationService.getInvitationsForEmail(String(user.email).toLowerCase()) || [];
+  } catch (e) {
+    pending = [];
+  }
+  pending = pending.filter(function (inv) {
+    if (inv.status !== 'pending') return false;
+    if (inv.storeId !== _getInviteStoreId()) return false;
+    var membership = null;
+    try { membership = MembershipService.getMembership(inv.storeId, user.uid); } catch (e2) { membership = null; }
+    return !membership;
+  });
+
+  if (!pending.length) return;
+  var invitation = pending[0];
+  _activeInvitationToken = invitation.token;
+
+  var store = null;
+  try { store = StoreService.getStore(invitation.storeId); } catch (e3) { store = null; }
+  var storeName = (store && store.name) || invitation.storeId;
+  var roleName = invitation.role === 'admin' ? 'Admin' : 'Staff';
+
+  var nameEl = document.getElementById('invitationStoreName');
+  var roleEl = document.getElementById('invitationRoleName');
+  if (nameEl) nameEl.textContent = storeName;
+  if (roleEl) roleEl.textContent = roleName;
+
+  var modal = document.getElementById('invitationPromptModal');
+  if (!modal) return;
+  if (window._animateOpenModal) {
+    window._animateOpenModal(modal);
+  } else {
+    modal.style.display = 'flex';
+  }
+}
+
+window._acceptInvitation = function () {
+  if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
+    _showDemoBlockedMessage();
+    return;
+  }
+  var token = _activeInvitationToken;
+  if (!token) return;
+  var user = typeof AuthService !== 'undefined' ? AuthService.getCurrentUser() : null;
+  if (!user) return;
+
+  var membership = InvitationService.acceptInvitation(token, { uid: user.uid, email: user.email });
+  _activeInvitationToken = null;
+  _closeInvitationPrompt();
+
+  if (membership) {
+    UIRenderer.showToast('You have joined the store as ' + (membership.role === 'admin' ? 'Admin' : 'Staff'), 'success');
+    // Re-run routing so the new membership enters the store.
+    if (typeof _onAuthStateChanged === 'function') _onAuthStateChanged(user);
+  } else {
+    var errEl = document.getElementById('invitationPromptError');
+    if (errEl) { errEl.textContent = 'This invitation could not be accepted.'; errEl.style.display = 'block'; }
+    UIRenderer.showToast('This invitation could not be accepted', 'error');
+  }
+};
+
+window._declineInvitation = function () {
+  // Decline leaves the invitation pending — it is never revoked.
+  _activeInvitationToken = null;
+  _closeInvitationPrompt();
+};
+
+window._closeInvitationPrompt = function () {
+  var modal = document.getElementById('invitationPromptModal');
+  if (!modal) return;
+  if (window._animateCloseModal) {
+    window._animateCloseModal(modal);
+  } else {
+    modal.style.display = 'none';
+  }
+};
+
 
 var importedFile = null;    // { name, type, size, time, sheetNames, workbook }
 var importedWorkbooks = {}; // cache: fileName -> workbook
@@ -4995,7 +5867,7 @@ window._replaceImportFile = function () {
 
 function processImportFile(file) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — importing is not available.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   // Validate file type
@@ -5312,7 +6184,7 @@ var autoHeaderMatches = [];
 
 window._onImportContinue = async function() {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — importing is not available.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   if (!importedFile || !importedFile.workbook) {
@@ -5379,7 +6251,6 @@ function formatFileSize(bytes) {
   return (bytes / Math.pow(1024, i)).toFixed(i > 0 ? 1 : 0) + ' ' + units[i];
 }
 
-// ── DRAG & DROP SETUP ──────────────────────────────────
 
 function setupImportDragDrop() {
   var zone = document.getElementById('importUploadZone');
@@ -5433,7 +6304,8 @@ var _readOnlyWriteTriggers = [
   'permanentlyDelete', 'permanentlyDeleteSingle',
   'wsRemoveItem', 'wsStepItemQty', 'wsEditCustomerNamePrompt',
   'onTotalPriceEdit', 'stepItemQty', 'modalQtyCommitAndAdd', 'stepModalQty',
-  'setOrderStatus', 'addToList', 'handleAddToOrder'
+  'setOrderStatus', 'addToList', 'handleAddToOrder',
+  'inviteUser', 'revokeInvitation', 'acceptInvitation'
 ];
 
 function _isReadOnlyWriteHandler(handler) {
@@ -5474,9 +6346,42 @@ document.addEventListener('click', function (e) {
   if (_isReadOnlyWriteHandler(el.getAttribute('onclick'))) {
     e.preventDefault();
     e.stopPropagation();
-    UIRenderer.showToast('Demo mode is read-only.', 'error');
+    _showDemoBlockedMessage();
   }
 }, true);
+
+// ── DEMO MODE BLOCKED MESSAGE ─────────────────────────
+// Consistent, professional notice shown for every action a Demo user
+// cannot perform. Demo still sees the full app; actions are intercepted.
+function _showDemoBlockedMessage() {
+  var modal = document.getElementById('demoBlockedModal');
+  if (!modal) {
+    UIRenderer.showToast('This feature is unavailable in Demo Mode.', 'error');
+    return;
+  }
+  if (window._animateOpenModal) {
+    window._animateOpenModal(modal);
+  } else {
+    modal.style.display = 'flex';
+  }
+}
+
+window._closeDemoBlockedMessage = function () {
+  var modal = document.getElementById('demoBlockedModal');
+  if (!modal) return;
+  if (window._animateCloseModal) {
+    window._animateCloseModal(modal);
+  } else {
+    modal.style.display = 'none';
+  }
+};
+
+window._demoSignIn = function () {
+  window._closeDemoBlockedMessage();
+  if (typeof AuthService !== 'undefined' && AuthService.logout) {
+    AuthService.logout().catch(function () {});
+  }
+};
 
 function getProductStatusInfo(p) {
   if (!p.isActive) {
@@ -5793,7 +6698,7 @@ window._filterInventoryTable = function () {
 
 window._updateInvProduct = function (productId, field, value) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const p = ProductService.getProduct(productId);
@@ -5817,7 +6722,7 @@ window._updateInvProduct = function (productId, field, value) {
 
 window._updateInvLocation = function (productId, value) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const p = ProductService.getProduct(productId);
@@ -5840,7 +6745,7 @@ window._updateInvLocation = function (productId, value) {
 
 window._updateAllowedUnits = function (productId, value) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const p = ProductService.getProduct(productId);
@@ -5894,7 +6799,6 @@ window._updateAllowedUnits = function (productId, value) {
   UIRenderer.showToast('Product units updated', 'success');
 };
 
-// ── PRODUCT MANAGEMENT DASHBOARD LOGIC ───────────────────
 let pmCurrentPage = 1;
 const pmPageSize = 25;
 let pmSelectedProductIds = new Set();
@@ -5939,7 +6843,7 @@ function initPMDropdowns() {
 
 window._pmOpenAddModal = function() {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot add products.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   document.getElementById('pmModalTitle').textContent = 'Add Product';
@@ -6089,7 +6993,7 @@ window._pmCloseProductModal = function() {
 window._pmSaveProduct = function(event) {
   event.preventDefault();
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot save products.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
 
@@ -6189,13 +7093,17 @@ window._pmSaveProduct = function(event) {
     defaultSellingUnit, allowedUnits
   };
 
-  if (productId) {
-    ProductService.updateProduct(productId, payload);
-    UIRenderer.showToast('Product updated successfully', 'success');
-  } else {
-    ProductService.createProduct(payload);
-    UIRenderer.showToast('Product added successfully', 'success');
+  var saved = productId
+    ? ProductService.updateProduct(productId, payload)
+    : ProductService.createProduct(payload);
+
+  if (!saved) {
+    alertDiv.textContent = 'Unable to save product. Please review the details and try again.';
+    alertDiv.style.display = 'block';
+    return;
   }
+
+  UIRenderer.showToast(productId ? 'Product updated successfully' : 'Product added successfully', 'success');
 
   window._pmCloseProductModal();
   initPMDropdowns();
@@ -6204,7 +7112,7 @@ window._pmSaveProduct = function(event) {
 
 window._pmDuplicateProduct = function(productId) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const product = ProductService.getProduct(productId);
@@ -6233,7 +7141,10 @@ window._pmDuplicateProduct = function(productId) {
     allowedUnits: (product.allowedUnits || []).map(u => u.unitId || u.unit)
   };
 
-  ProductService.createProduct(payload);
+  if (!ProductService.createProduct(payload)) {
+    UIRenderer.showToast('Unable to duplicate product', 'warn');
+    return;
+  }
   UIRenderer.showToast('Product duplicated successfully', 'success');
   initPMDropdowns();
   renderInventoryTable();
@@ -6241,26 +7152,32 @@ window._pmDuplicateProduct = function(productId) {
 
 window._pmToggleArchiveProduct = function(productId) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const product = ProductService.getProduct(productId);
   if (!product) return;
 
   const newStatus = product.isActive ? 'inactive' : 'active';
-  ProductService.updateProduct(productId, { status: newStatus });
+  if (!ProductService.updateProduct(productId, { status: newStatus })) {
+    UIRenderer.showToast('Unable to update product status', 'warn');
+    return;
+  }
   UIRenderer.showToast(newStatus === 'active' ? 'Product activated' : 'Product archived', 'success');
   renderInventoryTable();
 };
 
 window._pmDeleteProduct = function(productId) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   if (!confirm('Are you sure you want to delete this product?')) return;
-  
-  ProductService.deleteProduct(productId);
+
+  if (!ProductService.deleteProduct(productId)) {
+    UIRenderer.showToast('Unable to delete product', 'warn');
+    return;
+  }
   UIRenderer.showToast('Product deleted successfully', 'success');
   
   pmSelectedProductIds.delete(productId);
@@ -6348,7 +7265,7 @@ function updatePMBulkBar() {
 
 window._pmBulkArchive = function() {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const count = pmSelectedProductIds.size;
@@ -6365,7 +7282,7 @@ window._pmBulkArchive = function() {
 
 window._pmBulkDelete = function() {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify products.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   const count = pmSelectedProductIds.size;
@@ -6626,7 +7543,7 @@ function _renderCategoryList() {
 
 window._catAdd = function() {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify categories.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   var input = document.getElementById('catAddName');
@@ -6649,7 +7566,7 @@ window._catAdd = function() {
 
 window._catEdit = function(categoryId) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify categories.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   var cat = CategoryService.getCategory(categoryId);
@@ -6677,7 +7594,7 @@ window._catEdit = function(categoryId) {
 
 window._catToggleActive = function(categoryId) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify categories.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   var cat = CategoryService.getCategory(categoryId);
@@ -6695,7 +7612,7 @@ window._catToggleActive = function(categoryId) {
 
 window._catDelete = function(categoryId) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify categories.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   if (!confirm('Delete this category? Products using it will keep working.')) return;
@@ -6712,7 +7629,7 @@ window._catDelete = function(categoryId) {
 
 window._catRestore = function(categoryId) {
   if (typeof AuthService !== 'undefined' && !AuthService.canWrite()) {
-    UIRenderer.showToast('Demo mode is read-only — you cannot modify categories.', 'error');
+    _showDemoBlockedMessage();
     return;
   }
   var result = CategoryService.restoreCategory(categoryId);
@@ -6731,7 +7648,6 @@ function _escHtml(str) {
   return div.innerHTML;
 }
 
-// ── COMMAND PALETTE REGISTRY & CONTROLLER ────────────────
 const CommandRegistry = {
   commands: [
     { id: 'open_inventory', name: 'Open Inventory', category: 'Navigation', action: () => window._showInventoryView() },

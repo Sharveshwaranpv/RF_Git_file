@@ -7,13 +7,11 @@
 const UIRenderer = (function () {
   let currentActiveViewId = null;
 
-  // ── BACK BUTTON HELPER ────────────────────────────────────
 
   function renderBackButton() {
     return '';
   }
 
-  // ── GLOBAL ACTION BAR ────────────────────────────────────
 
   function setActionBar(leftHtml, middleHtml) {
     var leftEl = document.getElementById('globalActionLeft');
@@ -22,7 +20,6 @@ const UIRenderer = (function () {
     if (middleEl) middleEl.innerHTML = middleHtml || '';
   }
 
-  // ── TOAST ─────────────────────────────────────────────────
 
   function showToast(msg, type = 'default') {
     const t = document.getElementById('toast');
@@ -33,7 +30,6 @@ const UIRenderer = (function () {
     window._toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
   }
 
-  // ── VIEW SWITCHING ────────────────────────────────────────
 
   // Maps each view to which nav button (if any) should be highlighted.
   // trashView is not a standalone view anymore — it's inside historyView.
@@ -52,7 +48,7 @@ const UIRenderer = (function () {
   };
 
   function showView(viewName) {
-    const views = ['productSearchView', 'ordersListView', 'orderDetailView', 'searchView', 'historyView', 'inventoryView', 'importCenterView', 'productDetailsView', 'purchasesDashboardView', 'purchaseOrderDetailsView', 'supplierDetailsView', 'goodsReceiptDetailsView'];
+    const views = ['productSearchView', 'ordersListView', 'orderDetailView', 'searchView', 'historyView', 'inventoryView', 'importCenterView', 'userManagementView', 'productDetailsView', 'purchasesDashboardView', 'purchaseOrderDetailsView', 'supplierDetailsView', 'goodsReceiptDetailsView'];
     
     const prevViewId = currentActiveViewId;
     currentActiveViewId = viewName;
@@ -128,6 +124,7 @@ const UIRenderer = (function () {
         '<button class="btn-primary" onclick="window._pmOpenAddModal()" style="padding:0 12px; font-size:12px; height:32px;"><i class="ti ti-plus" aria-hidden="true"></i> Add Product</button>' +
         '<button class="btn-secondary" disabled style="padding:0 12px; font-size:12px; height:32px; opacity:0.5; cursor:not-allowed;">Import</button>' +
         '<button class="btn-secondary" disabled style="padding:0 12px; font-size:12px; height:32px; opacity:0.5; cursor:not-allowed;">Export</button>' +
+        '<button class="btn-secondary" onclick="window._openQuickEdit()" style="padding:0 12px; font-size:12px; height:32px;" title="Open spreadsheet-style Quick Edit"><i class="ti ti-file-spreadsheet" aria-hidden="true"></i> Quick Edit</button>' +
         '<button class="btn-secondary" onclick="window._pmRefresh()" style="padding:0 10px; font-size:12px; height:32px;" title="Refresh list"><i class="ti ti-refresh" aria-hidden="true"></i></button>'
       );
     } else if (viewName === 'importCenterView') {
@@ -135,7 +132,6 @@ const UIRenderer = (function () {
     }
   }
 
-  // ── CATEGORY PILLS ────────────────────────────────────────
 
   function renderCategoryPills(containerId, categories, activeCat, onClickFn) {
     const el = document.getElementById(containerId);
@@ -154,7 +150,6 @@ const UIRenderer = (function () {
     }).join('');
   }
 
-  // ── PRODUCT SEARCH RESULTS ────────────────────────────────
 
   function renderSearchResults(containerId, results, formatShortFn, onProductClickFn, showLocation = false) {
     const el = document.getElementById(containerId);
@@ -211,7 +206,6 @@ const UIRenderer = (function () {
     el.innerHTML = html;
   }
 
-  // ── ORDERS LIST VIEW ──────────────────────────────────────
 
   function renderOrdersList(orders, statusConfigFn, expandedOrderId = null, formatShortFn = null) {
     const el = document.getElementById('ordersList');
@@ -399,7 +393,6 @@ const UIRenderer = (function () {
     }
   }
 
-  // ── ORDER DETAIL VIEW ─────────────────────────────────────
 
   function renderOrderDetail(order, statusConfigFn, formatShortFn) {
     const container = document.getElementById('orderDetailView');
@@ -638,7 +631,6 @@ const UIRenderer = (function () {
     updateBackButtonVisibility();
   }
 
-  // ── HISTORY VIEW ──────────────────────────────────────────
   // activeTab: 'completed' | 'trash'
 
   function renderHistoryView(orders, statusConfigFn, filters, activeTab) {
@@ -852,7 +844,6 @@ const UIRenderer = (function () {
       <div id="trashList">${listHtml}</div>`;
   }
 
-  // ── QTY STEPPER ───────────────────────────────────────────
 
   function renderQtyStepper({ value, size = '', onDec, onInc, inputId = '' }) {
     const sizeClass = size ? ` ${size}` : '';
@@ -880,7 +871,6 @@ const UIRenderer = (function () {
       </div>`;
   }
 
-  // ── PRODUCT MODAL ─────────────────────────────────────────
 
   function openProductModal(product, formatFullFn) {
     const loc = formatFullFn(product);
@@ -1008,7 +998,6 @@ const UIRenderer = (function () {
     return Math.max(min, val);
   }
 
-  // ── NEW ORDER MODAL ─────────────────────────────────────
 
   function openNewOrderModal() {
     const modal = document.getElementById('newOrderModal');
@@ -1036,7 +1025,6 @@ const UIRenderer = (function () {
     }
   }
 
-  // ── PICKING LIST PANEL ────────────────────────────────────
 
   function renderPickingList(pickingList, formatShortFn) {
     const section = document.getElementById('pickSection');
@@ -1096,7 +1084,6 @@ const UIRenderer = (function () {
     if (section) section.style.display = 'none';
   }
 
-  // ── PUBLIC API ────────────────────────────────────────────
   return {
     showToast,
     showView,

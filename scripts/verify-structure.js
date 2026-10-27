@@ -19,6 +19,10 @@
 //    3. Duplicate IDs       — duplicate id attributes are errors.
 //    4. Script references   — every <script src="..."> must point
 //       at an existing file and must not be loaded twice.
+//    5. Identity load order — the Authentication & Identity script
+//       chain (authService → … → authIntegrationService) must appear
+//       in index.html in its frozen relative order (Phase 27 API
+//       freeze; see docs/AUTHENTICATION_DOMAIN_FREEZE.md).
 //
 //  Usage:   node scripts/verify-structure.js
 //  Exit:    0 = clean, 1 = structural error(s) found.
@@ -47,6 +51,29 @@ const RAW_TEXT_TAGS = new Set(['script', 'style']);
 
 // The one documented deviation from the "modals are body children" rule.
 const KNOWN_MODAL_IN_CONTAINER = 'pmProductModal';
+
+// Frozen relative load order of the Authentication & Identity service chain
+// in index.html (Phase 27 API freeze). Initialization order is part of the
+// domain's contract: these scripts define the globals that app.js wires at
+// boot, and the identity services depend on each other in this sequence.
+const IDENTITY_SCRIPT_ORDER = [
+  'authService.js',
+  'schema.js',
+  'dbAdapter.js',
+  'firestoreSyncService.js',
+  'membershipService.js',
+  'storeService.js',
+  'emailService.js',
+  'resendEmailProvider.js',
+  'invitationService.js',
+  'emailVerificationService.js',
+  'smsService.js',
+  'phoneVerificationService.js',
+  'accountRecoveryService.js',
+  'identityIntegrityService.js',
+  'identityDiagnosticsService.js',
+  'authIntegrationService.js'
+];
 
 function countNewlines(s, from, to) {
   let n = 0;
@@ -278,6 +305,24 @@ function analyze(htmlPath) {
     } else {
       seenSrc.set(src, line);
     }
+  }
+
+  // Identity-domain load order is frozen (Phase 27). Services must keep their
+  // documented relative order so initialization timing and cross-service
+  // globals are stable.
+  let lastIdx = -1;
+  let prevName = null;
+  for (const name of IDENTITY_SCRIPT_ORDER) {
+    const idx = scriptSrcs.findIndex(s => s.src === name);
+    if (idx === -1) {
+      errors.push(`identity script "${name}" is missing from index.html — the Authentication & Identity load order is frozen`);
+      break;
+    }
+    if (idx <= lastIdx) {
+      errors.push(`identity script "${name}" is out of the frozen load order (must load after ${prevName})`);
+    }
+    lastIdx = idx;
+    prevName = name;
   }
 
   return {

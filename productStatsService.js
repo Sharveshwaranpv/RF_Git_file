@@ -12,7 +12,6 @@ const ProductStatsService = (function () {
 
   let _cache = {}; // productId -> stats (in-memory, rebuilt from DBAdapter on init)
 
-  // ── INIT ──────────────────────────────────────────────────
 
   function init() {
     _cache = {};
@@ -22,7 +21,6 @@ const ProductStatsService = (function () {
     });
   }
 
-  // ── GET STATS ─────────────────────────────────────────────
 
   function get(productId) {
     return _cache[productId] || null;
@@ -36,7 +34,6 @@ const ProductStatsService = (function () {
     return stats;
   }
 
-  // ── DECAY ─────────────────────────────────────────────────
   // Decay recency lazily at read time, not on a schedule.
   // score *= decayFactor ^ daysSinceLastOrdered
 
@@ -106,7 +103,6 @@ const ProductStatsService = (function () {
     };
   }
 
-  // ── CO-OCCURRENCE RECOMMENDATIONS ─────────────────────────
 
   function getCoOccurring(productId, limit = 5) {
     const stats = _cache[productId];
@@ -117,7 +113,6 @@ const ProductStatsService = (function () {
       .map(([id, count]) => ({ productId: id, count }));
   }
 
-  // ── PUBLIC API ────────────────────────────────────────────
   return {
     init,
     get,

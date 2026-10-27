@@ -24,6 +24,16 @@ var DatabaseCommitEngine = (function () {
   var INCOMPLETE_PRODUCT = 'INCOMPLETE_PRODUCT';
 
   /**
+   * A product record must carry a usable (non-blank) name before it can be
+   * committed. Blank-name rows have nothing meaningful to import and must
+   * never reach ProductService.createProduct(). Used by both commit flows.
+   */
+  function _hasUsableName(product) {
+    return !!product && typeof String(product.productName || '').trim() === 'string' &&
+      String(product.productName || '').trim().length > 0;
+  }
+
+  /**
    * Map an import record's product fields to the ProductService.createProduct() format.
    *
    * @param {Object} product — Normalized product from DatasetAnalysisEngine
@@ -137,6 +147,18 @@ var DatabaseCommitEngine = (function () {
       }
 
       var product = record.product || {};
+
+      // Blank-name rows cannot be imported — reject before createProduct.
+      if (!_hasUsableName(product)) {
+        failed++;
+        failures.push({
+          rowNumber: record.rowNum,
+          productName: String(product.productName || '').trim(),
+          error: 'Product name is missing or blank. Cannot import.'
+        });
+        continue;
+      }
+
       var payload = mapToProductPayload(product);
 
       // Attach batch ID to product record
@@ -280,6 +302,18 @@ var DatabaseCommitEngine = (function () {
 
       eligible++;
       var product = record.product || {};
+
+      // Blank-name rows cannot be imported — reject before createProduct.
+      if (!_hasUsableName(product)) {
+        failed++;
+        failures.push({
+          rowNumber: record.rowNum,
+          productName: String(product.productName || '').trim(),
+          error: 'Product name is missing or blank. Cannot import.'
+        });
+        continue;
+      }
+
       var payload = mapToProductPayload(product);
 
     // Force Status = Inactive for incomplete products

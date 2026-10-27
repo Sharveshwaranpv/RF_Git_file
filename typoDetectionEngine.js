@@ -50,9 +50,7 @@ var TypoDetectionEngine = (function () {
     return normalized.split(' ').filter(function (t) { return t.length > 0; });
   }
 
-  // ─────────────────────────────────────────────
   // Similarity algorithms
-  // ─────────────────────────────────────────────
 
   /**
    * Levenshtein edit distance between two strings.
@@ -254,9 +252,7 @@ var TypoDetectionEngine = (function () {
     return 'Names have high character-level similarity.';
   }
 
-  // ─────────────────────────────────────────────
   // Public API
-  // ─────────────────────────────────────────────
 
   /**
    * Detect similar products within the dataset.
